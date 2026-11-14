@@ -97,4 +97,18 @@ class BackupTest {
         val f = BackupMapper.toFile(sample(), "9.9", 1L).copy(format = 99)
         assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(f) }
     }
+
+    @Test fun sauvegarde_v0_2_toujours_lisible() {
+        // Fichier produit par la v0.2 (format 1) : pas d'objectifs, pas de règles, pas d'external_id.
+        val v1 = """{"format":1,"appVersion":"0.2.0","createdAtMillis":1,
+            "wallets":[{"id":1,"name":"Courant","type":"COURANT","initialBalanceCents":0,"archived":false,"createdAt":1}],
+            "categories":[{"id":1,"name":"Alimentation","kind":"EXPENSE","archived":false}],
+            "transactions":[{"id":1,"walletId":1,"amountCents":-500,"kind":"EXPENSE","categoryId":1,"label":"x","note":"",
+              "dateEpochDay":20000,"transferGroupId":null,"recurringRuleId":null,"deletedAt":null,"createdAt":1,"updatedAt":1}],
+            "budgets":[],"rules":[]}"""
+        val c = BackupMapper.toContent(BackupFile.json.decodeFromString(BackupFile.serializer(), v1))
+        assertEquals(1, c.transactions.size)
+        assertEquals(null, c.transactions[0].externalId)
+        assertEquals(0, c.goals.size)
+    }
 }

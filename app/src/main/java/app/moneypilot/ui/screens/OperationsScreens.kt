@@ -178,6 +178,19 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
     var dateDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var confirmDelete by remember { mutableStateOf(false) }
 
+    var draftApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(route.draft) {
+        val d = route.draft ?: return@LaunchedEffect
+        if (draftApplied) return@LaunchedEffect
+        expense = d.expense
+        d.amountCents?.let { amount = Money.toInput(it) }
+        label = d.label
+        categoryId = d.categoryId
+        d.walletId?.let { walletId = it }
+        dateDay = d.dateEpochDay
+        draftApplied = true
+    }
+
     LaunchedEffect(route.txId) {
         val id = route.txId ?: return@LaunchedEffect
         vm.repo.getTransaction(id)?.let { t ->
@@ -200,7 +213,7 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
     val canSave = loaded && cents != null && cents > 0 && walletId != null
 
     Scaffold(topBar = {
-        BackTopBar(if (route.txId == null) "Nouvelle opération" else "Modifier l'opération", vm::pop) {
+        BackTopBar(if (route.txId != null) "Modifier l'opération" else if (route.draft != null) "Vérifier et enregistrer" else "Nouvelle opération", vm::pop) {
             if (existing != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Supprimer") }
         }
     }) { pad ->
@@ -213,6 +226,12 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
                     shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Dépense") }
                 SegmentedButton(selected = !expense, onClick = { if (expense) { expense = false; categoryId = null } },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Revenu") }
+            }
+            existing?.importSource?.let { src ->
+                Text(
+                    "Opération importée (${if (src == "BANK") "banque" else src}). Changer sa catégorie apprend la règle pour les prochaines.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             AmountField(amount, { amount = it })
             OutlinedTextField(label, { label = it }, label = { Text("Libellé") }, singleLine = true, modifier = Modifier.fillMaxWidth())

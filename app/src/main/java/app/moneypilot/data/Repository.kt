@@ -6,12 +6,18 @@ import app.moneypilot.data.backup.BackupCrypto
 import app.moneypilot.data.backup.BackupFile
 import app.moneypilot.data.backup.BackupMapper
 import app.moneypilot.data.db.AppDatabase
+import app.moneypilot.data.db.BankLinkEntity
 import app.moneypilot.data.db.BudgetEntity
+import app.moneypilot.data.db.CategoryRuleEntity
+import app.moneypilot.data.db.GoalEntity
 import app.moneypilot.data.db.CategoryEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
+import app.moneypilot.domain.Categorizer
+import app.moneypilot.domain.Text
 import app.moneypilot.domain.TxKind
+import app.moneypilot.domain.importing.ImportPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -29,6 +35,9 @@ class Repository(private val db: AppDatabase) {
     val deletedTransactions = db.transactions().observeDeleted()
     val budgets = db.budgets().observeAll()
     val rules = db.rules().observeAll()
+    val goals = db.goals().observeAll()
+    val categoryRules = db.categoryRules().observeAll()
+    val bankLinks = db.bankLinks().observeAll()
 
     fun close() = db.close()
 
@@ -70,7 +79,83 @@ class Repository(private val db: AppDatabase) {
                 )
             )
         }
+        if (categoryId != null) learnCategory(label, categoryId)
     }
+
+    // ---------- Catégorisation apprise ----------
+
+    /** Mémorise « ce marchand → cette catégorie » pour les saisies et imports suivants. */
+    suspend fun learnCategory(label: String, categoryId: Long) {
+        val key = Text.merchantKey(label)
+        if (key.length < 3) return
+        val existing = db.categoryRules().byPattern(key)
+        if (existing?.categoryId == categoryId) return
+        db.categoryRules().upsert(CategoryRuleEntity(id = existing?.id ?: 0, pattern = key, categoryId = categoryId))
+    }
+
+    suspend fun deleteCategoryRule(id: Long) = db.categoryRules().delete(id)
+
+    suspend fun categorizer(): Categorizer {
+        val cats = db.categories().getAll().filter { !it.archived }
+        return Categorizer(cats.associate { it.name to it.id }, db.categoryRules().getAll().map { it.pattern to it.categoryId })
+    }
+
+    // ---------- Import (fichiers et banque) ----------
+
+    suspend fun planImport(walletId: Long, lines: List<app.moneypilot.domain.importing.ImportedLine>) =
+        ImportPlanner.plan(lines, db.transactions().getAll().filter { it.walletId == walletId })
+
+    data class ImportResult(val inserted: Int, val reconciled: Int, val skipped: Int)
+
+    /**
+     * Enregistre les lignes cochées. Les doublons probables NON cochés sont rapprochés :
+     * la saisie manuelle existante reçoit l'identifiant bancaire, et ne sera plus proposée.
+     */
+    suspend fun applyImport(
+        walletId: Long,
+        plan: List<ImportPlanner.PlannedLine>,
+        selected: Set<String>,
+        source: String,
+    ): ImportResult = db.withTransaction {
+        val cat = categorizer()
+        val now = System.currentTimeMillis()
+        val toInsert = plan.filter { it.status != ImportPlanner.Status.ALREADY_IMPORTED && it.line.externalId in selected }.map { p ->
+            val l = p.line
+            val expense = l.amountCents < 0
+            TransactionEntity(
+                walletId = walletId, amountCents = l.amountCents,
+                kind = if (expense) TxKind.EXPENSE else TxKind.INCOME,
+                categoryId = cat.guess(l.label, expense), label = l.label.take(140), note = "",
+                dateEpochDay = l.date.toEpochDay(), externalId = l.externalId, importSource = source,
+                createdAt = now, updatedAt = now,
+            )
+        }
+        val ids = db.transactions().insertIgnore(toInsert)
+        var reconciled = 0
+        plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE && it.line.externalId !in selected && it.matchedTxId != null }
+            .forEach { p ->
+                val t = db.transactions().getById(p.matchedTxId!!) ?: return@forEach
+                if (t.externalId == null) {
+                    db.transactions().update(t.copy(externalId = p.line.externalId, importSource = source, updatedAt = now))
+                    reconciled++
+                }
+            }
+        ImportResult(inserted = ids.count { it > 0 }, reconciled = reconciled, skipped = plan.size - ids.count { it > 0 } - reconciled)
+    }
+
+    // ---------- Objectifs ----------
+
+    suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)
+    suspend fun deleteGoal(id: Long) = db.goals().delete(id)
+
+    // ---------- Comptes bancaires reliés ----------
+
+    suspend fun saveBankLink(l: BankLinkEntity) {
+        val existing = db.bankLinks().byUid(l.accountUid)
+        db.bankLinks().upsert(l.copy(id = existing?.id ?: l.id))
+    }
+    suspend fun deleteBankLink(id: Long) = db.bankLinks().delete(id)
+    suspend fun bankLinksNow() = db.bankLinks().getAll()
 
     /**
      * Virement interne en partie double : deux lignes liées, écrites dans UNE transaction SQL.
@@ -128,9 +213,9 @@ class Repository(private val db: AppDatabase) {
 
     // ---------- Portefeuilles ----------
 
-    suspend fun saveWallet(w: WalletEntity) {
-        if (w.id == 0L) db.wallets().insert(w) else db.wallets().update(w)
-    }
+    /** Retourne l'identifiant du portefeuille (nouveau ou existant). */
+    suspend fun saveWallet(w: WalletEntity): Long =
+        if (w.id == 0L) db.wallets().insert(w) else { db.wallets().update(w); w.id }
 
     suspend fun walletHasTransactions(id: Long) = db.transactions().countForWallet(id) > 0
 
@@ -180,6 +265,7 @@ class Repository(private val db: AppDatabase) {
             BackupContent(
                 db.wallets().getAll(), db.categories().getAll(), db.transactions().getAll(),
                 db.budgets().getAll(), db.rules().getAll(),
+                db.goals().getAll(), db.categoryRules().getAll(),
             )
         }
         val json = BackupFile.json.encodeToString(BackupFile.serializer(),
@@ -200,6 +286,10 @@ class Repository(private val db: AppDatabase) {
 
     /** Remplace TOUTES les données par celles de la sauvegarde, de façon atomique. */
     suspend fun replaceAll(c: BackupContent) = db.withTransaction {
+        // Les liaisons bancaires ne sont pas sauvegardées : elles pointeraient vers d'autres portefeuilles.
+        db.bankLinks().deleteAll()
+        db.goals().deleteAll()
+        db.categoryRules().deleteAll()
         db.transactions().deleteAll()
         db.budgets().deleteAll()
         db.rules().deleteAll()
@@ -210,5 +300,7 @@ class Repository(private val db: AppDatabase) {
         db.rules().insertAll(c.rules)
         db.budgets().insertAll(c.budgets)
         db.transactions().insertAll(c.transactions)
+        db.goals().insertAll(c.goals)
+        db.categoryRules().insertAll(c.categoryRules)
     }
 }

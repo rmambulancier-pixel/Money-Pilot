@@ -93,9 +93,15 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun MoreScreen(vm: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
+        item { SectionTitle("Suivi") }
+        item { MoreItem("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) } }
+        item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
+        item { SectionTitle("Banque") }
+        item { MoreItem("Connexion bancaire", "Synchroniser via Enable Banking (DSP2)", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.Bank) } }
+        item { MoreItem("Importer un relevé", "Fichier OFX ou CSV, sans connexion", app.moneypilot.ui.components.MpIcons.Upload) { vm.push(Route.Import) } }
         item { SectionTitle("Données") }
         item { MoreItem("Portefeuilles", "Comptes, espèces, épargne", Icons.Filled.AccountBox) { vm.push(Route.Wallets) } }
-        item { MoreItem("Catégories", "Ajouter, renommer, archiver", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) } }
+        item { MoreItem("Catégories", "Besoins ou envies, règles apprises", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) } }
         item { MoreItem("Corbeille", "Restaurer une opération supprimée", Icons.Filled.Delete) { vm.push(Route.Trash) } }
         item { SectionTitle("Protection") }
         item { MoreItem("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) } }
@@ -203,8 +209,10 @@ fun WalletEditorScreen(vm: MainViewModel, route: Route.WalletEditor) {
 @Composable
 fun CategoriesScreen(vm: MainViewModel) {
     val cats by vm.categories.collectAsStateWithLifecycle()
+    val learned by vm.categoryRules.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<CategoryEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
+    val catName = remember(cats) { cats.associate { it.id to it.name } }
 
     Scaffold(
         topBar = { BackTopBar("Catégories", vm::pop) },
@@ -215,6 +223,24 @@ fun CategoriesScreen(vm: MainViewModel) {
             items(cats.filter { it.kind == CategoryKind.EXPENSE }, key = { it.id }) { c -> CatRow(c) { editing = c } }
             item { SectionTitle("Revenus") }
             items(cats.filter { it.kind == CategoryKind.INCOME }, key = { it.id }) { c -> CatRow(c) { editing = c } }
+            if (learned.isNotEmpty()) {
+                item { SectionTitle("Règles apprises") }
+                item {
+                    Text("Créées à chaque fois que vous choisissez une catégorie pour un marchand. Supprimez celles qui sont fausses.",
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(learned.sortedBy { it.pattern }, key = { "r${it.id}" }) { r ->
+                    ListItem(
+                        headlineContent = { Text(r.pattern) },
+                        supportingContent = { Text("→ ${catName[r.categoryId] ?: "?"}") },
+                        trailingContent = {
+                            androidx.compose.material3.IconButton(onClick = { vm.run("Règle supprimée") { deleteCategoryRule(r.id) } }) {
+                                Icon(Icons.Filled.Delete, "Supprimer la règle")
+                            }
+                        },
+                    )
+                }
+            }
             item { Spacer(Modifier.height(88.dp)) }
         }
     }
@@ -223,6 +249,7 @@ fun CategoriesScreen(vm: MainViewModel) {
         var name by remember(base) { mutableStateOf(base?.name ?: "") }
         var kind by remember(base) { mutableStateOf(base?.kind ?: CategoryKind.EXPENSE) }
         var archived by remember(base) { mutableStateOf(base?.archived ?: false) }
+        var essential by remember(base) { mutableStateOf(base?.essential ?: false) }
         val close = { creating = false; editing = null }
         AlertDialog(
             onDismissRequest = close,
@@ -240,11 +267,17 @@ fun CategoriesScreen(vm: MainViewModel) {
                             Switch(archived, { archived = it }); Spacer(Modifier.padding(6.dp)); Text("Archivée")
                         }
                     }
+                    if (kind == CategoryKind.EXPENSE) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(essential, { essential = it }); Spacer(Modifier.padding(6.dp)); Text("Besoin (dépense essentielle)")
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank(), onClick = {
-                    val c = (base ?: CategoryEntity(name = "", kind = kind)).copy(name = name.trim(), archived = archived)
+                    val c = (base ?: CategoryEntity(name = "", kind = kind)).copy(name = name.trim(), archived = archived,
+                        essential = kind == CategoryKind.EXPENSE && essential)
                     vm.run("Catégorie enregistrée") { saveCategory(c) }
                     close()
                 }) { Text("Enregistrer") }
@@ -258,7 +291,10 @@ fun CategoriesScreen(vm: MainViewModel) {
 private fun CatRow(c: CategoryEntity, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(c.name) },
-        supportingContent = { if (c.archived) Text("Archivée") },
+        supportingContent = {
+            val tags = listOfNotNull(if (c.kind == CategoryKind.EXPENSE) (if (c.essential) "Besoin" else "Envie") else null, if (c.archived) "Archivée" else null)
+            if (tags.isNotEmpty()) Text(tags.joinToString(" · "))
+        },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
@@ -559,7 +595,9 @@ fun AboutScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("MoneyPilot ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge)
             Text("Vos données restent sur ce téléphone.", style = MaterialTheme.typography.titleSmall)
-            Text("• L'application ne déclare pas la permission Internet : Android l'empêche d'envoyer quoi que ce soit sur le réseau.")
+            Text("• Le réseau ne sert qu'à la connexion bancaire, si vous l'activez : lecture seule via Enable Banking (agréé DSP2), en HTTPS. Sans elle, rien ne sort du téléphone.")
+            Text("• Aucune donnée financière n'est envoyée à un service d'intelligence artificielle. L'assistant répond avec le moteur de calcul local.")
+            Text("• La dictée utilise la reconnaissance vocale du téléphone, en mode hors ligne de préférence (téléchargez le français dans les réglages Google pour être sûr qu'aucun son ne sorte).")
             Text("• La base est chiffrée en AES-256 (SQLCipher). Sa clé est protégée par la puce de sécurité du téléphone et n'en sort jamais.")
             Text("• La sauvegarde automatique Google est désactivée : seule votre sauvegarde chiffrée par mot de passe permet de récupérer vos données.")
             Text("• Les montants sont calculés en centimes entiers, sans arrondi flottant.")

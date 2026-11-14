@@ -1,0 +1,244 @@
+package app.moneypilot.domain.importing
+
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.domain.Money
+import app.moneypilot.domain.Text
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+/** Ligne bancaire importée, avant enregistrement. amountCents signé (négatif = débit). */
+data class ImportedLine(
+    val externalId: String,
+    val date: LocalDate,
+    val amountCents: Long,
+    val label: String,
+)
+
+class ImportException(message: String) : Exception(message)
+
+object TextDecoding {
+    /** UTF-8 si valide, sinon Windows-1252 (encodage fréquent des exports des banques françaises). */
+    fun decode(bytes: ByteArray, hint: String? = null): String {
+        if (hint != null) runCatching { return String(bytes, Charset.forName(hint)) }
+        val utf8 = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            utf8.decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+        } catch (e: CharacterCodingException) {
+            String(bytes, Charset.forName("windows-1252"))
+        }
+    }
+}
+
+fun sha1(s: String): String =
+    MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
+
+/** Montant au format bancaire : "-1 234,56", "1234.56", "+12,5", "12,50 €", "(12,50)". */
+fun parseSignedAmount(raw: String): Long? {
+    var s = raw.trim().replace("€", "").replace("EUR", "").replace(" ", "").replace(" ", "").replace(" ", "")
+    if (s.isEmpty()) return null
+    var negative = false
+    if (s.startsWith("(") && s.endsWith(")")) { negative = true; s = s.substring(1, s.length - 1) }
+    if (s.startsWith("-") || s.startsWith("−")) { negative = true; s = s.substring(1) }
+    else if (s.startsWith("+")) s = s.substring(1)
+    if (s.endsWith("-")) { negative = true; s = s.dropLast(1) }
+    // "1.234,56" → "1234,56" ; "1,234.56" → "1234.56"
+    val lastComma = s.lastIndexOf(','); val lastDot = s.lastIndexOf('.')
+    s = when {
+        lastComma >= 0 && lastDot >= 0 && lastComma > lastDot -> s.replace(".", "")
+        lastComma >= 0 && lastDot >= 0 -> s.replace(",", "")
+        else -> s
+    }
+    // Montants à 3 décimales ou plus (rare) : refusés plutôt qu'arrondis en silence.
+    val cents = Money.parseEurosToCents(s) ?: return null
+    return if (negative) -cents else cents
+}
+
+// ======================= OFX =======================
+
+/**
+ * OFX 1.x (SGML, balises non fermées) et 2.x (XML). Seules les opérations du relevé
+ * (<STMTTRN>) sont lues. FITID sert d'identifiant anti-doublon.
+ */
+object OfxParser {
+    private fun tag(block: String, name: String): String? =
+        Regex("<$name>\\s*([^<\\r\\n]*)", RegexOption.IGNORE_CASE).find(block)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun looksLikeOfx(text: String) = text.contains("<OFX>", ignoreCase = true) || text.contains("OFXHEADER", ignoreCase = true)
+
+    fun parse(bytes: ByteArray): List<ImportedLine> {
+        val head = String(bytes, 0, minOf(bytes.size, 400), Charsets.ISO_8859_1)
+        val charset = when {
+            Regex("CHARSET:\\s*1252").containsMatchIn(head) -> "windows-1252"
+            Regex("ENCODING=\"?UTF-8", RegexOption.IGNORE_CASE).containsMatchIn(head) -> "UTF-8"
+            Regex("CHARSET:\\s*ISO-8859-1", RegexOption.IGNORE_CASE).containsMatchIn(head) -> "ISO-8859-1"
+            else -> null
+        }
+        val text = TextDecoding.decode(bytes, charset)
+        if (!looksLikeOfx(text)) throw ImportException("Ce fichier n'est pas un relevé OFX.")
+        val account = tag(text, "ACCTID") ?: ""
+        val blocks = text.split(Regex("<STMTTRN>", RegexOption.IGNORE_CASE)).drop(1)
+            .map { it.substringBefore("</STMTTRN>").substringBefore("</stmttrn>") }
+        if (blocks.isEmpty()) throw ImportException("Aucune opération trouvée dans le fichier OFX.")
+        return blocks.mapIndexed { i, b ->
+            val rawDate = tag(b, "DTPOSTED") ?: tag(b, "DTUSER") ?: throw ImportException("Opération ${i + 1} sans date.")
+            val date = runCatching { LocalDate.parse(rawDate.take(8), DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
+                ?: throw ImportException("Date illisible : $rawDate")
+            val amount = tag(b, "TRNAMT")?.let { parseSignedAmount(it) } ?: throw ImportException("Montant illisible (opération ${i + 1}).")
+            val name = tag(b, "NAME") ?: ""
+            val memo = tag(b, "MEMO") ?: ""
+            val label = listOf(name, memo).filter { it.isNotBlank() }.distinct().joinToString(" ").replace(Regex("\\s+"), " ").trim()
+            val fitid = tag(b, "FITID")
+            val ext = if (fitid != null) "ofx:$account:$fitid" else "ofx:" + sha1("$account|$date|$amount|$label|$i")
+            ImportedLine(ext, date, amount, label.ifBlank { "Opération" })
+        }
+    }
+}
+
+// ======================= CSV =======================
+
+/**
+ * CSV des banques françaises : séparateur ';' (ou ',' / tabulation), dates jj/mm/aaaa,
+ * montants à virgule, en une colonne « Montant » ou deux colonnes « Débit » / « Crédit ».
+ * L'en-tête est détecté automatiquement, même précédé de lignes d'information.
+ */
+object CsvParser {
+
+    private val DATE_FORMATS = listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "dd-MM-yyyy", "dd.MM.yyyy", "yyyy/MM/dd")
+        .map { DateTimeFormatter.ofPattern(it) }
+
+    fun parseDate(s: String): LocalDate? {
+        val t = s.trim().take(10)
+        return DATE_FORMATS.firstNotNullOfOrNull { f -> runCatching { LocalDate.parse(t, f) }.getOrNull() }
+    }
+
+    fun splitLine(line: String, sep: Char): List<String> {
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                c == '"' && quoted && i + 1 < line.length && line[i + 1] == '"' -> { sb.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                c == sep && !quoted -> { out.add(sb.toString().trim()); sb.clear() }
+                else -> sb.append(c)
+            }
+            i++
+        }
+        out.add(sb.toString().trim())
+        return out
+    }
+
+    private data class Columns(val date: Int, val label: List<Int>, val amount: Int?, val debit: Int?, val credit: Int?)
+
+    private fun findColumns(header: List<String>): Columns? {
+        val h = header.map { Text.fold(it) }
+        fun idx(pred: (String) -> Boolean) = h.indexOfFirst(pred).takeIf { it >= 0 }
+        val date = idx { it == "DATE" || it.startsWith("DATE OPERATION") || it.startsWith("DATE D OPERATION") || it == "DATE COMPTABLE" || it.startsWith("DATE DE COMPTABILISATION") }
+            ?: idx { it.startsWith("DATE") && !it.contains("VALEUR") }
+            ?: idx { it.startsWith("DATE") }
+            ?: return null
+        val labels = h.indices.filter { i ->
+            val c = h[i]
+            c.startsWith("LIBELLE") || c.contains("DESCRIPTION") || c.startsWith("INTITULE") || c == "NATURE" ||
+                c.contains("DETAIL") || c == "TIERS" || c == "OPERATION" || c.startsWith("INFORMATION")
+        }
+        val amount = idx { it == "MONTANT" || it.startsWith("MONTANT ") || it == "AMOUNT" || it == "SOMME" || it == "VALEUR" }
+        val debit = idx { it.startsWith("DEBIT") }
+        val credit = idx { it.startsWith("CREDIT") }
+        if (amount == null && debit == null && credit == null) return null
+        return Columns(date, labels, amount, debit, credit)
+    }
+
+    fun parse(bytes: ByteArray): List<ImportedLine> {
+        val text = TextDecoding.decode(bytes)
+        val lines = text.lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) throw ImportException("Fichier vide.")
+        val sample = lines.take(15).joinToString("\n")
+        val sep = listOf(';', '\t', ',').maxBy { c -> sample.count { it == c } }
+
+        var headerIndex = -1
+        var cols: Columns? = null
+        for ((i, l) in lines.take(30).withIndex()) {
+            val c = findColumns(splitLine(l, sep))
+            if (c != null) { headerIndex = i; cols = c; break }
+        }
+        if (cols == null) throw ImportException("En-tête introuvable : le fichier doit contenir une colonne Date et une colonne Montant (ou Débit/Crédit).")
+
+        val seen = HashMap<String, Int>()
+        val out = mutableListOf<ImportedLine>()
+        for (l in lines.drop(headerIndex + 1)) {
+            val f = splitLine(l, sep)
+            val date = f.getOrNull(cols.date)?.let { parseDate(it) } ?: continue // lignes de total, pieds de page...
+            val amount: Long = when {
+                cols.amount != null -> f.getOrNull(cols.amount)?.let { parseSignedAmount(it) }
+                else -> {
+                    val d = cols.debit?.let { f.getOrNull(it) }?.takeIf { it.isNotBlank() }?.let { parseSignedAmount(it) }
+                    val c = cols.credit?.let { f.getOrNull(it) }?.takeIf { it.isNotBlank() }?.let { parseSignedAmount(it) }
+                    when {
+                        d != null && d != 0L -> -abs(d)
+                        c != null -> abs(c)
+                        else -> null
+                    }
+                }
+            } ?: continue
+            if (amount == 0L) continue
+            val label = cols.label.mapNotNull { f.getOrNull(it) }.filter { it.isNotBlank() }.distinct()
+                .joinToString(" ").replace(Regex("\\s+"), " ").trim().ifBlank { "Opération" }
+            // Identifiant stable : contenu de la ligne + rang parmi les lignes identiques du fichier
+            // (deux cafés identiques le même jour restent deux opérations).
+            val base = "$date|$amount|${Text.fold(label)}"
+            val n = (seen[base] ?: 0) + 1
+            seen[base] = n
+            out += ImportedLine("csv:" + sha1("$base#$n"), date, amount, label)
+        }
+        if (out.isEmpty()) throw ImportException("Aucune opération lisible dans le fichier.")
+        return out
+    }
+}
+
+// ======================= Planification de l'import =======================
+
+object ImportPlanner {
+
+    enum class Status { NEW, ALREADY_IMPORTED, POSSIBLE_DUPLICATE }
+
+    data class PlannedLine(val line: ImportedLine, val status: Status, val matchedTxId: Long? = null) {
+        /** Coché par défaut seulement si c'est une vraie nouveauté. */
+        val selectedByDefault get() = status == Status.NEW
+    }
+
+    /**
+     * Compare les lignes importées aux opérations déjà présentes sur le portefeuille :
+     * - même external_id → déjà importée (ignorée) ;
+     * - même montant à ±3 jours, sur une opération pas encore rapprochée → doublon probable
+     *   (typiquement : saisie manuelle puis import du relevé). Décoché par défaut.
+     */
+    fun plan(lines: List<ImportedLine>, existing: List<TransactionEntity>, toleranceDays: Long = 3): List<PlannedLine> {
+        val ids = existing.mapNotNull { it.externalId }.toSet()
+        val candidates = existing.filter { it.deletedAt == null && it.externalId == null }.toMutableList()
+        return lines.distinctBy { it.externalId }.sortedBy { it.date }.map { l ->
+            when {
+                l.externalId in ids -> PlannedLine(l, Status.ALREADY_IMPORTED)
+                else -> {
+                    val match = candidates.firstOrNull { t ->
+                        t.amountCents == l.amountCents && abs(t.dateEpochDay - l.date.toEpochDay()) <= toleranceDays
+                    }
+                    if (match != null) {
+                        candidates.remove(match) // une saisie ne peut correspondre qu'à une seule ligne
+                        PlannedLine(l, Status.POSSIBLE_DUPLICATE, match.id)
+                    } else PlannedLine(l, Status.NEW)
+                }
+            }
+        }
+    }
+}

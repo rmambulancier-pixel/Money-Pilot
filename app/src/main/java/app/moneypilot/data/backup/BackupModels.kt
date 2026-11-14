@@ -2,6 +2,8 @@ package app.moneypilot.data.backup
 
 import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.CategoryRuleEntity
+import app.moneypilot.data.db.GoalEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
@@ -27,20 +29,26 @@ data class BackupFile(
     val transactions: List<BTransaction>,
     val budgets: List<BBudget>,
     val rules: List<BRule>,
+    val goals: List<BGoal> = emptyList(),
+    val categoryRules: List<BCategoryRule> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_FORMAT = 1
+        /** 1 = v0.2 ; 2 = v0.3 (objectifs, règles apprises, identifiants d'import). Les deux sont lisibles. */
+        const val CURRENT_FORMAT = 2
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }
 
 @Serializable data class BWallet(val id: Long, val name: String, val type: String, val initialBalanceCents: Long, val archived: Boolean, val createdAt: Long)
-@Serializable data class BCategory(val id: Long, val name: String, val kind: String, val archived: Boolean)
+@Serializable data class BCategory(val id: Long, val name: String, val kind: String, val archived: Boolean, val essential: Boolean = false)
 @Serializable data class BTransaction(
     val id: Long, val walletId: Long, val amountCents: Long, val kind: String, val categoryId: Long?,
     val label: String, val note: String, val dateEpochDay: Long, val transferGroupId: String?,
     val recurringRuleId: Long?, val deletedAt: Long?, val createdAt: Long, val updatedAt: Long,
+    val externalId: String? = null, val importSource: String? = null,
 )
+@Serializable data class BGoal(val id: Long, val name: String, val targetCents: Long, val walletId: Long?, val savedCents: Long, val deadlineEpochDay: Long?, val archived: Boolean)
+@Serializable data class BCategoryRule(val id: Long, val pattern: String, val categoryId: Long, val updatedAt: Long)
 @Serializable data class BBudget(val id: Long, val categoryId: Long, val monthlyLimitCents: Long)
 @Serializable data class BRule(
     val id: Long, val label: String, val kind: String, val amountCents: Long, val categoryId: Long?,
@@ -53,6 +61,8 @@ data class BackupContent(
     val transactions: List<TransactionEntity>,
     val budgets: List<BudgetEntity>,
     val rules: List<RecurringRuleEntity>,
+    val goals: List<GoalEntity> = emptyList(),
+    val categoryRules: List<CategoryRuleEntity> = emptyList(),
 )
 
 object BackupMapper {
@@ -61,16 +71,19 @@ object BackupMapper {
         appVersion = appVersion,
         createdAtMillis = now,
         wallets = c.wallets.map { BWallet(it.id, it.name, it.type.name, it.initialBalanceCents, it.archived, it.createdAt) },
-        categories = c.categories.map { BCategory(it.id, it.name, it.kind.name, it.archived) },
+        categories = c.categories.map { BCategory(it.id, it.name, it.kind.name, it.archived, it.essential) },
         transactions = c.transactions.map {
             BTransaction(it.id, it.walletId, it.amountCents, it.kind.name, it.categoryId, it.label, it.note,
-                it.dateEpochDay, it.transferGroupId, it.recurringRuleId, it.deletedAt, it.createdAt, it.updatedAt)
+                it.dateEpochDay, it.transferGroupId, it.recurringRuleId, it.deletedAt, it.createdAt, it.updatedAt,
+                it.externalId, it.importSource)
         },
         budgets = c.budgets.map { BBudget(it.id, it.categoryId, it.monthlyLimitCents) },
         rules = c.rules.map {
             BRule(it.id, it.label, it.kind.name, it.amountCents, it.categoryId, it.walletId, it.dayOfMonth,
                 it.startEpochDay, it.endEpochDay, it.active)
         },
+        goals = c.goals.map { BGoal(it.id, it.name, it.targetCents, it.walletId, it.savedCents, it.deadlineEpochDay, it.archived) },
+        categoryRules = c.categoryRules.map { BCategoryRule(it.id, it.pattern, it.categoryId, it.updatedAt) },
     )
 
     /**
@@ -86,12 +99,12 @@ object BackupMapper {
                 it.initialBalanceCents, it.archived, it.createdAt)
         }
         val categories = f.categories.map {
-            CategoryEntity(it.id, it.name, enumOr<CategoryKind>(it.kind) ?: fail("Type de catégorie inconnu : ${it.kind}"), it.archived)
+            CategoryEntity(it.id, it.name, enumOr<CategoryKind>(it.kind) ?: fail("Type de catégorie inconnu : ${it.kind}"), it.archived, it.essential)
         }
         val transactions = f.transactions.map {
             TransactionEntity(it.id, it.walletId, it.amountCents, enumOr<TxKind>(it.kind) ?: fail("Type d'opération inconnu : ${it.kind}"),
                 it.categoryId, it.label, it.note, it.dateEpochDay, it.transferGroupId, it.recurringRuleId,
-                it.deletedAt, it.createdAt, it.updatedAt)
+                it.deletedAt, it.createdAt, it.updatedAt, it.externalId, it.importSource)
         }
         val budgets = f.budgets.map { BudgetEntity(it.id, it.categoryId, it.monthlyLimitCents) }
         val rules = f.rules.map {
@@ -119,8 +132,15 @@ object BackupMapper {
         rules.forEach { if (it.walletId !in walletIds) fail("Échéance « ${it.label} » liée à un portefeuille inexistant.") }
         val broken = FinanceEngine.brokenTransferGroups(transactions)
         if (broken.isNotEmpty()) fail("Virements incohérents dans la sauvegarde (${broken.size}).")
+        transactions.filter { it.externalId != null }.groupBy { it.walletId to it.externalId }.values
+            .firstOrNull { it.size > 1 }?.let { fail("Opération importée en double dans la sauvegarde.") }
 
-        return BackupContent(wallets, categories, transactions, budgets, rules)
+        val goals = f.goals.map { GoalEntity(it.id, it.name, it.targetCents, it.walletId, it.savedCents, it.deadlineEpochDay, it.archived) }
+        goals.forEach { g -> if (g.walletId != null && g.walletId !in walletIds) fail("Objectif « ${g.name} » lié à un portefeuille inexistant.") }
+        val catRules = f.categoryRules.map { CategoryRuleEntity(it.id, it.pattern, it.categoryId, it.updatedAt) }
+            .filter { it.categoryId in catIds }
+
+        return BackupContent(wallets, categories, transactions, budgets, rules, goals, catRules)
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String): E? =

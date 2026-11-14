@@ -94,6 +94,16 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(list: List<TransactionEntity>)
 
+    /** Import : une ligne déjà présente (même portefeuille + external_id) est ignorée, pas dupliquée. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(list: List<TransactionEntity>): List<Long>
+
+    @Query("SELECT external_id FROM transactions WHERE wallet_id = :walletId AND external_id IS NOT NULL")
+    suspend fun externalIds(walletId: Long): List<String>
+
+    @Query("SELECT * FROM transactions WHERE wallet_id = :walletId AND deleted_at IS NULL")
+    suspend fun activeForWallet(walletId: Long): List<TransactionEntity>
+
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
 }
@@ -143,5 +153,71 @@ interface RecurringRuleDao {
     suspend fun insertAll(list: List<RecurringRuleEntity>)
 
     @Query("DELETE FROM recurring_rules")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GoalDao {
+    @Query("SELECT * FROM goals ORDER BY archived, id")
+    fun observeAll(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goals")
+    suspend fun getAll(): List<GoalEntity>
+
+    @Upsert
+    suspend fun upsert(g: GoalEntity)
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<GoalEntity>)
+
+    @Query("DELETE FROM goals")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CategoryRuleDao {
+    @Query("SELECT * FROM category_rules")
+    fun observeAll(): Flow<List<CategoryRuleEntity>>
+
+    @Query("SELECT * FROM category_rules")
+    suspend fun getAll(): List<CategoryRuleEntity>
+
+    @Query("SELECT * FROM category_rules WHERE pattern = :pattern")
+    suspend fun byPattern(pattern: String): CategoryRuleEntity?
+
+    @Upsert
+    suspend fun upsert(r: CategoryRuleEntity)
+
+    @Query("DELETE FROM category_rules WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<CategoryRuleEntity>)
+
+    @Query("DELETE FROM category_rules")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface BankLinkDao {
+    @Query("SELECT * FROM bank_links ORDER BY bank_name, account_label")
+    fun observeAll(): Flow<List<BankLinkEntity>>
+
+    @Query("SELECT * FROM bank_links")
+    suspend fun getAll(): List<BankLinkEntity>
+
+    @Upsert
+    suspend fun upsert(l: BankLinkEntity)
+
+    @Query("SELECT * FROM bank_links WHERE account_uid = :uid")
+    suspend fun byUid(uid: String): BankLinkEntity?
+
+    @Query("DELETE FROM bank_links WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM bank_links")
     suspend fun deleteAll()
 }

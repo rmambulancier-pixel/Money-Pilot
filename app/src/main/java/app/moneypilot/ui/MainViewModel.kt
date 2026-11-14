@@ -3,11 +3,19 @@ package app.moneypilot.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneypilot.data.Repository
+import app.moneypilot.data.db.BankLinkEntity
 import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.CategoryRuleEntity
+import app.moneypilot.data.db.GoalEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
+import app.moneypilot.domain.QuestionEngine
+import app.moneypilot.domain.QuickEntryParser
+import app.moneypilot.domain.WalletType
+import app.moneypilot.domain.importing.ImportPlanner
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,45 +23,82 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
+
+/** Brouillon issu de la saisie rapide, de la voix ou d'un partage : toujours validé à l'écran. */
+data class TxDraft(
+    val expense: Boolean,
+    val amountCents: Long?,
+    val dateEpochDay: Long,
+    val label: String,
+    val categoryId: Long?,
+    val walletId: Long?,
+)
 
 /** Écrans empilés au-dessus des onglets (formulaires, sous-pages). */
 sealed interface Route {
-    data class TxEditor(val txId: Long? = null, val expense: Boolean = true) : Route
+    data class TxEditor(val txId: Long? = null, val expense: Boolean = true, val draft: TxDraft? = null) : Route
     data class TransferEditor(val groupId: String? = null) : Route
     data class WalletEditor(val walletId: Long? = null) : Route
     data class RuleEditor(val ruleId: Long? = null) : Route
+    data class GoalEditor(val goalId: Long? = null) : Route
+    data class Recap(val month: YearMonth) : Route
+    data object Schedule : Route
+    data object Goals : Route
     data object Wallets : Route
     data object Categories : Route
     data object Trash : Route
     data object Backup : Route
     data object Security : Route
     data object About : Route
+    data object Import : Route
+    data object ImportPreview : Route
+    data object Bank : Route
+    data class BankWeb(val url: String) : Route
 }
 
-enum class Tab(val label: String) { HOME("Accueil"), OPERATIONS("Opérations"), BUDGETS("Budgets"), SCHEDULE("Échéances"), MORE("Plus") }
+enum class Tab(val label: String) { HOME("Accueil"), OPERATIONS("Opérations"), STATS("Stats"), BUDGETS("Budgets"), MORE("Plus") }
+
+/** Import en cours (fichier ou banque), affiché dans l'écran d'aperçu avant validation. */
+data class ImportSession(
+    val title: String,
+    val walletId: Long,
+    val source: String,
+    val plan: List<ImportPlanner.PlannedLine>,
+    val bankLinkId: Long? = null,
+    val bankBalanceCents: Long? = null,
+)
+
+data class ChatEntry(val question: String, val answer: String, val understood: Boolean)
 
 class MainViewModel(val repo: Repository) : ViewModel() {
 
-    private fun <T> Repository.share(flow: kotlinx.coroutines.flow.Flow<List<T>>): StateFlow<List<T>> =
+    private fun <T> share(flow: Flow<List<T>>): StateFlow<List<T>> =
         flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val wallets: StateFlow<List<WalletEntity>> = repo.share(repo.wallets)
-    val categories: StateFlow<List<CategoryEntity>> = repo.share(repo.categories)
-    val transactions: StateFlow<List<TransactionEntity>> = repo.share(repo.transactions)
-    val deleted: StateFlow<List<TransactionEntity>> = repo.share(repo.deletedTransactions)
-    val budgets: StateFlow<List<BudgetEntity>> = repo.share(repo.budgets)
-    val rules: StateFlow<List<RecurringRuleEntity>> = repo.share(repo.rules)
+    val wallets: StateFlow<List<WalletEntity>> = share(repo.wallets)
+    val categories: StateFlow<List<CategoryEntity>> = share(repo.categories)
+    val transactions: StateFlow<List<TransactionEntity>> = share(repo.transactions)
+    val deleted: StateFlow<List<TransactionEntity>> = share(repo.deletedTransactions)
+    val budgets: StateFlow<List<BudgetEntity>> = share(repo.budgets)
+    val rules: StateFlow<List<RecurringRuleEntity>> = share(repo.rules)
+    val goals: StateFlow<List<GoalEntity>> = share(repo.goals)
+    val categoryRules: StateFlow<List<CategoryRuleEntity>> = share(repo.categoryRules)
+    val bankLinks: StateFlow<List<BankLinkEntity>> = share(repo.bankLinks)
 
     val month = MutableStateFlow(YearMonth.now())
     val tab = MutableStateFlow(Tab.HOME)
     val stack = MutableStateFlow<List<Route>>(emptyList())
+    val importSession = MutableStateFlow<ImportSession?>(null)
+    val chat = MutableStateFlow<List<ChatEntry>>(emptyList())
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
 
     fun push(r: Route) { stack.value = stack.value + r }
     fun pop() { stack.value = stack.value.dropLast(1) }
+    fun replaceTop(r: Route) { stack.value = stack.value.dropLast(1) + r }
     fun selectTab(t: Tab) { stack.value = emptyList(); tab.value = t }
 
     fun toast(msg: String) { _messages.tryEmit(msg) }
@@ -70,4 +115,27 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             }
         }
     }
+
+    /**
+     * Point d'entrée unique de la barre « Saisir ou demander » (clavier, voix, partage) :
+     * une question reçoit une réponse calculée, une saisie ouvre un brouillon à valider.
+     */
+    fun submitQuickInput(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (QuestionEngine.isQuestion(t)) {
+            val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now()).answer(t)
+            chat.value = (listOf(ChatEntry(t, a.text, a.understood)) + chat.value).take(5)
+            return
+        }
+        viewModelScope.launch {
+            val d = QuickEntryParser.parse(t, LocalDate.now())
+            val cat = if (d.label.isNotBlank()) repo.categorizer().guess(d.label, d.expense) else null
+            val ws = wallets.value.filter { !it.archived }
+            val wallet = if (d.cashWallet) ws.firstOrNull { it.type == WalletType.ESPECES } else null
+            push(Route.TxEditor(expense = d.expense, draft = TxDraft(d.expense, d.amountCents, d.date.toEpochDay(), d.label, cat, wallet?.id)))
+        }
+    }
+
+    fun clearChat() { chat.value = emptyList() }
 }

@@ -167,6 +167,7 @@ fun ScheduleScreen(vm: MainViewModel) {
     val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month) }
 
     Scaffold(
+        topBar = { BackTopBar("Échéances", vm::pop) },
         floatingActionButton = {
             FloatingActionButton(onClick = { vm.push(Route.RuleEditor()) }) { Icon(Icons.Filled.Add, "Nouvelle échéance") }
         },

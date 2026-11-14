@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
@@ -56,7 +55,17 @@ import app.moneypilot.data.Repository
 import app.moneypilot.ui.MainViewModel
 import app.moneypilot.ui.Route
 import app.moneypilot.ui.Tab
+import app.moneypilot.data.bank.BankService
+import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.AboutScreen
+import app.moneypilot.ui.screens.BankScreen
+import app.moneypilot.ui.screens.BankWebScreen
+import app.moneypilot.ui.screens.GoalEditorScreen
+import app.moneypilot.ui.screens.GoalsScreen
+import app.moneypilot.ui.screens.ImportPreviewScreen
+import app.moneypilot.ui.screens.ImportScreen
+import app.moneypilot.ui.screens.RecapScreen
+import app.moneypilot.ui.screens.StatsScreen
 import app.moneypilot.ui.screens.BackupScreen
 import app.moneypilot.ui.screens.BudgetsScreen
 import app.moneypilot.ui.screens.CategoriesScreen
@@ -82,12 +91,16 @@ class MainActivity : FragmentActivity() {
     private var authError by mutableStateOf<String?>(null)
     /** Évite une double invite quand l'écran de code Android met l'activité en pause. */
     private var authInProgress = false
+    private val bankService by lazy { BankService(this) }
+    /** Texte partagé depuis une autre app (SMS bancaire, note) : transformé en brouillon. */
+    private var sharedText by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applySecureFlag(app.settings.secureScreen)
         locked = needsLock()
+        readShare(intent)
 
         val repo = app.repository()
         setContent {
@@ -102,6 +115,17 @@ class MainActivity : FragmentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readShare(intent)
+    }
+
+    private fun readShare(i: Intent?) {
+        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
+            i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { sharedText = it.take(500) }
         }
     }
 
@@ -178,6 +202,9 @@ class MainActivity : FragmentActivity() {
         val stack by vm.stack.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+        LaunchedEffect(sharedText) {
+            sharedText?.let { vm.selectTab(Tab.HOME); vm.submitQuickInput(it); sharedText = null }
+        }
 
         BackHandler(enabled = stack.isNotEmpty()) { vm.pop() }
         BackHandler(enabled = stack.isEmpty() && tab != Tab.HOME) { vm.selectTab(Tab.HOME) }
@@ -197,8 +224,8 @@ class MainActivity : FragmentActivity() {
                                         when (t) {
                                             Tab.HOME -> Icons.Filled.Home
                                             Tab.OPERATIONS -> Icons.AutoMirrored.Filled.List
+                                            Tab.STATS -> MpIcons.BarChart
                                             Tab.BUDGETS -> Icons.Filled.ShoppingCart
-                                            Tab.SCHEDULE -> Icons.Filled.DateRange
                                             Tab.MORE -> Icons.Filled.Menu
                                         },
                                         contentDescription = null,
@@ -216,8 +243,8 @@ class MainActivity : FragmentActivity() {
                     null -> when (tab) {
                         Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt)
                         Tab.OPERATIONS -> OperationsScreen(vm)
+                        Tab.STATS -> StatsScreen(vm)
                         Tab.BUDGETS -> BudgetsScreen(vm)
-                        Tab.SCHEDULE -> ScheduleScreen(vm)
                         Tab.MORE -> MoreScreen(vm)
                     }
                     is Route.TxEditor -> TxEditorScreen(vm, top)
@@ -230,6 +257,14 @@ class MainActivity : FragmentActivity() {
                     Route.Backup -> BackupScreen(vm, app.settings)
                     Route.Security -> SecurityScreen(vm, app.settings, deviceSecure(), ::applySecureFlag) { wipeAndRestart() }
                     Route.About -> AboutScreen(vm)
+                    Route.Schedule -> ScheduleScreen(vm)
+                    Route.Goals -> GoalsScreen(vm)
+                    is Route.GoalEditor -> GoalEditorScreen(vm, top)
+                    is Route.Recap -> RecapScreen(vm, top)
+                    Route.Import -> ImportScreen(vm)
+                    Route.ImportPreview -> ImportPreviewScreen(vm)
+                    Route.Bank -> BankScreen(vm, bankService)
+                    is Route.BankWeb -> BankWebScreen(vm, top, bankService)
                 }
             }
         }

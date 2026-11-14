@@ -1,9 +1,11 @@
 package app.moneypilot.data.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
@@ -14,9 +16,13 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         TransactionEntity::class,
         BudgetEntity::class,
         RecurringRuleEntity::class,
+        GoalEntity::class,
+        CategoryRuleEntity::class,
+        BankLinkEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wallets(): WalletDao
@@ -24,9 +30,27 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactions(): TransactionDao
     abstract fun budgets(): BudgetDao
     abstract fun rules(): RecurringRuleDao
+    abstract fun goals(): GoalDao
+    abstract fun categoryRules(): CategoryRuleDao
+    abstract fun bankLinks(): BankLinkDao
+
+    /** Migration 1 → 2 : colonnes et tables ajoutées par Room, puis marquage des catégories « besoin ». */
+    class V1toV2 : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) {
+            ESSENTIAL_DEFAULTS.forEach {
+                db.execSQL("UPDATE categories SET essential = 1 WHERE name = ? AND kind = 'EXPENSE'", arrayOf(it))
+            }
+        }
+    }
 
     companion object {
         const val FILE_NAME = "moneypilot.db"
+
+        /** Catégories par défaut considérées comme des besoins (le reste = envies). */
+        val ESSENTIAL_DEFAULTS = listOf(
+            "Alimentation", "Logement", "Énergie", "Transport", "Santé",
+            "Télécom et abonnements", "Assurances", "Crédits", "Impôts et taxes",
+        )
 
         fun databaseExists(context: Context): Boolean =
             context.getDatabasePath(FILE_NAME).exists()
@@ -60,8 +84,11 @@ abstract class AppDatabase : RoomDatabase() {
                 "Loisirs", "Habillement", "Cadeaux", "Divers",
             )
             val incomes = listOf("Salaire", "Prestations sociales", "Remboursements", "Ventes", "Autres revenus")
-            expenses.forEach { db.execSQL("INSERT INTO categories (name, kind, archived) VALUES (?, 'EXPENSE', 0)", arrayOf(it)) }
-            incomes.forEach { db.execSQL("INSERT INTO categories (name, kind, archived) VALUES (?, 'INCOME', 0)", arrayOf(it)) }
+            expenses.forEach {
+                val essential = if (it in ESSENTIAL_DEFAULTS) 1 else 0
+                db.execSQL("INSERT INTO categories (name, kind, archived, essential) VALUES (?, 'EXPENSE', 0, $essential)", arrayOf(it))
+            }
+            incomes.forEach { db.execSQL("INSERT INTO categories (name, kind, archived, essential) VALUES (?, 'INCOME', 0, 0)", arrayOf(it)) }
         }
     }
 }

@@ -3,7 +3,21 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.2.0**
+Version actuelle : **0.3.0**
+
+## Nouveautés de la v0.3
+
+- **Saisie rapide** au clavier ou à la voix : « 12,50 courses Carrefour hier », « essence 60 », « salaire 2100 ». Un brouillon pré-rempli (montant, date, catégorie devinée) s'ouvre : rien n'est enregistré sans validation.
+- **Questions en français** dans la même barre : dépenses par période ou catégorie, budgets restants, reste à vivre, montant sûr par jour, soldes, principales dépenses, comparaison au mois précédent à date égale, échéances. Réponses calculées par le moteur local ; une question non comprise reçoit des exemples, jamais une réponse inventée.
+- **Partage vers MoneyPilot** : un SMS bancaire (« Votre compte a été débité de 45,90 EUR… ») ou une note partagée devient un brouillon.
+- **Statistiques** semaine / mois / année : histogramme, évolution vs période précédente, moyenne par jour, entrées / sorties / épargné et taux d'épargne, répartition par catégorie avec évolution.
+- **Bilan du mois** en cartes : dépenses vs mois précédent, épargne, premier poste, plus forte hausse et baisse, plus grosse dépense, budgets respectés, besoins / envies.
+- **Sûr à dépenser par jour** sur l'accueil (reste à vivre prévu ÷ jours restants).
+- **Besoins / envies** : chaque catégorie de dépense est classée (modifiable).
+- **Objectifs d'épargne** : suivi d'un livret ou de sommes saisies, montant mensuel nécessaire pour tenir la date.
+- **Import de relevés OFX et CSV** (formats des banques françaises, Windows-1252 et UTF-8) avec détection des lignes déjà importées et des doublons probables avec une saisie manuelle (rapprochement).
+- **Catégorisation automatique** : mots-clés français intégrés + règles apprises à chaque correction (visibles et supprimables).
+- **Connexion bancaire optionnelle via Enable Banking** (voir plus bas).
 
 ## Ce que fait la v0.2
 
@@ -22,13 +36,27 @@ Version actuelle : **0.2.0**
 
 | Point | Choix |
 | --- | --- |
-| Réseau | Aucune permission INTERNET dans le manifeste. |
+| Réseau | Permission INTERNET utilisée uniquement par la connexion bancaire optionnelle (api.enablebanking.com et pages de la banque). HTTPS obligatoire, certificats système seulement. Aucune donnée vers une IA. |
 | Base | Room + SQLCipher 4.6.1 (AES-256). |
 | Clé de base | 32 octets aléatoires, chiffrés par une clé AES-GCM de l'Android Keystore (StrongBox si disponible). Pas d'EncryptedSharedPreferences (déprécié). |
 | Sauvegarde Android | Désactivée (`allowBackup=false` + règles d'extraction vides). Une restauration Google ramènerait une clé inutilisable. |
 | Sauvegarde utilisateur | Fichier `.mpbk` : PBKDF2-HMAC-SHA256 600 000 itérations, AES-256-GCM, en-tête authentifié, validation complète avant écriture. |
 | Montants | Centimes entiers (`Long`), jamais de `Double`. |
 | Clé perdue | L'application affiche une erreur et n'efface rien d'elle-même. |
+
+## Connexion bancaire (Enable Banking)
+
+En France, lire ses comptes depuis une application passe obligatoirement par un prestataire agréé DSP2. MoneyPilot utilise Enable Banking en **mode comptes personnels** : vous créez votre propre application chez eux, sans contrat ni serveur, et seuls les comptes que vous avez liés dans leur portail sont accessibles.
+
+1. Créez un compte sur enablebanking.com et enregistrez une application en environnement **Production**.
+2. Déclarez comme adresse de retour : `https://localhost/moneypilot/callback` (MoneyPilot intercepte cette adresse, elle n'est jamais chargée).
+3. Liez vos comptes bancaires dans le portail (activation en mode restreint).
+4. Téléchargez la clé privée `.pem` et notez l'Application ID.
+5. Dans MoneyPilot : Plus → Connexion bancaire → saisissez l'ID, choisissez la clé, enregistrez. La clé est conservée chiffrée par la puce de sécurité ; le fichier peut ensuite être supprimé.
+6. Choisissez votre banque, authentifiez-vous sur sa page, associez chaque compte à un portefeuille.
+7. « Synchroniser » ouvre l'aperçu d'import : rien n'est enregistré sans validation. Le solde annoncé par la banque est comparé à celui de MoneyPilot.
+
+Limites connues : accès valable jusqu'à 180 jours selon la banque, puis reconnexion ; environ 4 synchronisations par jour chez beaucoup de banques ; historique de 90 jours au premier passage ; un virement entre deux de vos comptes reliés apparaît comme une dépense et un revenu (à convertir à la main pour l'instant).
 
 ## Compilation par GitHub Actions
 
@@ -89,15 +117,19 @@ Ensemble volontairement figé et vérifié par compilation. Montée de versions 
 
 Vérifié :
 - compilation debug et release (R8 activé) ;
-- 25 tests unitaires (montants, moteur financier, chiffrement et validation des sauvegardes) ;
+- 60 tests unitaires (montants, moteur financier, sauvegardes v1 et v2, saisie rapide, questions, statistiques, bilan, objectifs, import OFX/CSV, doublons, client Enable Banking avec JWT RS256 vérifié et pagination simulée) ;
+- migration de base 1 → 2 rejouée sur SQLite et comparée au schéma attendu ;
 - lint Android : aucune erreur ;
-- manifeste final : pas de permission INTERNET, sauvegarde Android désactivée ;
+- manifeste final : sauvegarde Android désactivée, trafic en clair interdit ;
 - signature de l'APK.
 
 Non vérifié (pas d'appareil disponible lors du développement) :
 - ouverture réelle de la base SQLCipher et du Keystore sur le Pixel ;
 - invite biométrique ;
-- écriture et relecture d'une sauvegarde via le sélecteur de fichiers.
+- écriture et relecture d'une sauvegarde via le sélecteur de fichiers ;
+- connexion réelle à Enable Banking et à une banque (impossible sans vos identifiants) ;
+- dictée vocale ;
+- import d'un vrai fichier de votre banque (les formats testés sont représentatifs, pas exhaustifs).
 
 Voir la checklist ci-dessous.
 
@@ -115,7 +147,6 @@ Ne saisissez vos vraies données qu'après l'étape 6 réussie.
 
 ## Feuille de route
 
-- **v0.3** : partage de texte vers MoneyPilot (SMS bancaire, note) et scan de tickets par OCR ML Kit embarqué, toujours avec validation avant enregistrement.
-- **v0.4** : statistiques, comparaisons mensuelles, export CSV, objectifs d'épargne.
+- **v0.4** : scan de tickets par OCR ML Kit embarqué, conversion d'une paire dépense/revenu en virement, export CSV, synchronisation planifiée.
 - **v0.5** : assistant local. D'abord un analyseur déterministe des questions en français, puis un modèle via LiteRT-LM, limité à des outils en lecture seule appuyés sur `FinanceEngine`. Toute création d'opération proposée par l'assistant passe par l'écran de validation.
 - **v1.0** : montée de versions, tests instrumentés sur appareil, audit final.

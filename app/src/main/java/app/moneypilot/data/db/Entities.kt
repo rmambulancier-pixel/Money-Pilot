@@ -25,6 +25,8 @@ data class CategoryEntity(
     val name: String,
     val kind: CategoryKind,
     val archived: Boolean = false,
+    /** Dépense de besoin (logement, énergie, santé...) par opposition aux envies. */
+    @ColumnInfo(defaultValue = "0") val essential: Boolean = false,
 )
 
 /**
@@ -43,6 +45,8 @@ data class CategoryEntity(
         Index("transfer_group_id"),
         Index("recurring_rule_id"),
         Index("deleted_at"),
+        // Empêche physiquement d'importer deux fois la même ligne bancaire sur un portefeuille.
+        Index(value = ["wallet_id", "external_id"], unique = true),
     ],
 )
 data class TransactionEntity(
@@ -62,6 +66,10 @@ data class TransactionEntity(
     @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+    /** Identifiant stable de la ligne d'origine (FITID OFX, référence bancaire...). Null = saisie manuelle. */
+    @ColumnInfo(name = "external_id") val externalId: String? = null,
+    /** OFX, CSV, BANK ou null (saisie manuelle). */
+    @ColumnInfo(name = "import_source") val importSource: String? = null,
 )
 
 @Entity(
@@ -95,4 +103,40 @@ data class RecurringRuleEntity(
     /** Fin d'un crédit par exemple ; null = sans fin. */
     @ColumnInfo(name = "end_epoch_day") val endEpochDay: Long? = null,
     val active: Boolean = true,
+)
+
+/** Objectif d'épargne. Progression = solde du portefeuille lié, ou montant mis de côté à la main. */
+@Entity(tableName = "goals")
+data class GoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    @ColumnInfo(name = "target_cents") val targetCents: Long,
+    @ColumnInfo(name = "wallet_id") val walletId: Long? = null,
+    @ColumnInfo(name = "saved_cents") val savedCents: Long = 0,
+    @ColumnInfo(name = "deadline_epoch_day") val deadlineEpochDay: Long? = null,
+    val archived: Boolean = false,
+)
+
+/** Règle apprise : un libellé contenant [pattern] va dans [categoryId]. */
+@Entity(tableName = "category_rules", indices = [Index(value = ["pattern"], unique = true)])
+data class CategoryRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val pattern: String,
+    @ColumnInfo(name = "category_id") val categoryId: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** Compte bancaire relié via Enable Banking, associé à un portefeuille local. */
+@Entity(tableName = "bank_links", indices = [Index(value = ["account_uid"], unique = true)])
+data class BankLinkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "account_uid") val accountUid: String,
+    @ColumnInfo(name = "wallet_id") val walletId: Long,
+    @ColumnInfo(name = "bank_name") val bankName: String,
+    @ColumnInfo(name = "account_label") val accountLabel: String,
+    @ColumnInfo(name = "iban_masked") val ibanMasked: String,
+    @ColumnInfo(name = "session_id") val sessionId: String,
+    @ColumnInfo(name = "valid_until_millis") val validUntilMillis: Long,
+    @ColumnInfo(name = "last_sync_millis") val lastSyncMillis: Long? = null,
+    @ColumnInfo(name = "last_bank_balance_cents") val lastBankBalanceCents: Long? = null,
 )
