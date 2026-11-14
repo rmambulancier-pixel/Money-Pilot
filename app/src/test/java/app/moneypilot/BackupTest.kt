@@ -1,0 +1,100 @@
+package app.moneypilot
+
+import app.moneypilot.data.backup.BackupContent
+import app.moneypilot.data.backup.BackupCrypto
+import app.moneypilot.data.backup.BackupFile
+import app.moneypilot.data.backup.BackupMapper
+import app.moneypilot.data.db.BudgetEntity
+import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.RecurringRuleEntity
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.data.db.WalletEntity
+import app.moneypilot.domain.CategoryKind
+import app.moneypilot.domain.TxKind
+import app.moneypilot.domain.WalletType
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class BackupTest {
+
+    private val fast = 2_000 // itérations réduites pour la vitesse des tests
+
+    @Test fun chiffrement_aller_retour() {
+        val plain = "données {\"montant\": 1234} éàç".toByteArray()
+        val enc = BackupCrypto.encrypt(plain, "motdepasse-solide".toCharArray(), fast)
+        assertArrayEquals(plain, BackupCrypto.decrypt(enc, "motdepasse-solide".toCharArray()))
+    }
+
+    @Test fun deux_chiffrements_different_sel_et_iv() {
+        val a = BackupCrypto.encrypt("x".toByteArray(), "pwd-pwd-pwd".toCharArray(), fast)
+        val b = BackupCrypto.encrypt("x".toByteArray(), "pwd-pwd-pwd".toCharArray(), fast)
+        assert(!a.contentEquals(b))
+    }
+
+    @Test fun mauvais_mot_de_passe() {
+        val enc = BackupCrypto.encrypt("secret".toByteArray(), "bon-mot-de-passe".toCharArray(), fast)
+        assertThrows(BackupCrypto.WrongPasswordException::class.java) {
+            BackupCrypto.decrypt(enc, "mauvais-mot-de-passe".toCharArray())
+        }
+    }
+
+    @Test fun alteration_detectee_y_compris_dans_l_en_tete() {
+        val enc = BackupCrypto.encrypt("secret".toByteArray(), "bon-mot-de-passe".toCharArray(), fast)
+        val bodyTampered = enc.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
+        assertThrows(BackupCrypto.WrongPasswordException::class.java) { BackupCrypto.decrypt(bodyTampered, "bon-mot-de-passe".toCharArray()) }
+        // octet du sel (position 10) : authentifié par AAD, la clé dérivée change aussi
+        val headerTampered = enc.copyOf().also { it[10] = (it[10].toInt() xor 1).toByte() }
+        assertThrows(BackupCrypto.WrongPasswordException::class.java) { BackupCrypto.decrypt(headerTampered, "bon-mot-de-passe".toCharArray()) }
+    }
+
+    @Test fun fichier_etranger_refuse() {
+        assertThrows(BackupCrypto.InvalidBackupException::class.java) {
+            BackupCrypto.decrypt(ByteArray(100) { 7 }, "x".toCharArray())
+        }
+    }
+
+    private fun sample(): BackupContent {
+        val w = listOf(
+            WalletEntity(1, "Courant", WalletType.COURANT, 10_000, false, 1L),
+            WalletEntity(2, "Livret", WalletType.EPARGNE, 0, false, 1L),
+        )
+        val c = listOf(CategoryEntity(1, "Alimentation", CategoryKind.EXPENSE), CategoryEntity(2, "Salaire", CategoryKind.INCOME))
+        val r = listOf(RecurringRuleEntity(1, "Loyer", TxKind.EXPENSE, 60_000, 1, 1, 5, 20_000, null, true))
+        val t = listOf(
+            TransactionEntity(1, 1, -4_550, TxKind.EXPENSE, 1, "Courses", "", 20_400),
+            TransactionEntity(2, 1, 250_000, TxKind.INCOME, 2, "Paie", "", 20_401),
+            TransactionEntity(3, 1, -10_000, TxKind.TRANSFER, null, "Épargne", "", 20_402, "g1"),
+            TransactionEntity(4, 2, 10_000, TxKind.TRANSFER, null, "Épargne", "", 20_402, "g1"),
+            TransactionEntity(5, 1, -60_000, TxKind.EXPENSE, 1, "Loyer", "", 20_403, recurringRuleId = 1, deletedAt = 99L),
+        )
+        return BackupContent(w, c, t, listOf(BudgetEntity(1, 1, 40_000)), r)
+    }
+
+    @Test fun sauvegarde_complete_aller_retour() {
+        val content = sample()
+        val json = BackupFile.json.encodeToString(BackupFile.serializer(), BackupMapper.toFile(content, "0.2.0", 1L))
+        val enc = BackupCrypto.encrypt(json.toByteArray(), "mot-de-passe-long".toCharArray(), fast)
+        val dec = BackupCrypto.decrypt(enc, "mot-de-passe-long".toCharArray()).toString(Charsets.UTF_8)
+        val back = BackupMapper.toContent(BackupFile.json.decodeFromString(BackupFile.serializer(), dec))
+        assertEquals(content, back)
+    }
+
+    @Test fun sauvegarde_incoherente_refusee_avant_toute_ecriture() {
+        val bad = sample().let { it.copy(transactions = it.transactions.filter { t -> t.id != 4L }) } // virement orphelin
+        val file = BackupMapper.toFile(bad, "0.2.0", 1L)
+        assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(file) }
+
+        val wrongWallet = sample().let { it.copy(transactions = it.transactions + TransactionEntity(9, 42, -1, TxKind.EXPENSE, null, "x", "", 1)) }
+        assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(BackupMapper.toFile(wrongWallet, "0.2.0", 1L)) }
+
+        val wrongSign = sample().let { it.copy(transactions = it.transactions + TransactionEntity(9, 1, 500, TxKind.EXPENSE, null, "x", "", 1)) }
+        assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(BackupMapper.toFile(wrongSign, "0.2.0", 1L)) }
+    }
+
+    @Test fun version_future_refusee() {
+        val f = BackupMapper.toFile(sample(), "9.9", 1L).copy(format = 99)
+        assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(f) }
+    }
+}

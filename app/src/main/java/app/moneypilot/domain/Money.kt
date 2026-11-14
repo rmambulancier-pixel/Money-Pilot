@@ -1,0 +1,65 @@
+package app.moneypilot.domain
+
+import java.math.BigDecimal
+
+/**
+ * Tous les montants de l'application sont des centimes entiers (Long).
+ * Aucun Double/Float n'intervient jamais dans un calcul financier.
+ */
+object Money {
+
+    /** Plafond de saisie : 999 999 999,99 €. */
+    const val MAX_CENTS: Long = 99_999_999_999L
+
+    private const val NBSP = ' '          // espace insécable (avant €)
+    private const val NNBSP = ' '         // espace fine insécable (milliers)
+    private const val MINUS = '−'         // vrai signe moins
+
+    private val AMOUNT_REGEX = Regex("^\\d+(\\.\\d{1,2})?$")
+
+    /**
+     * Convertit une saisie utilisateur en centimes.
+     * Accepte : "12", "12,5", "12.50", "1 234,56", "1 234,56 €".
+     * Refuse : vide, négatif, plus de 2 décimales, plusieurs séparateurs, dépassement.
+     * Retourne null si la saisie est invalide.
+     */
+    fun parseEurosToCents(input: String): Long? {
+        val cleaned = input
+            .trim()
+            .replace("€", "")
+            .filterNot { it == ' ' || it == NBSP || it == NNBSP }
+            .replace(',', '.')
+        if (!AMOUNT_REGEX.matches(cleaned)) return null
+        return try {
+            val cents = BigDecimal(cleaned).movePointRight(2).longValueExact()
+            if (cents > MAX_CENTS) null else cents
+        } catch (e: ArithmeticException) {
+            null
+        }
+    }
+
+    /**
+     * Format français : "1 234,56 €" (espace fine pour les milliers, insécable avant €).
+     * [signed] = true ajoute "+" aux montants positifs.
+     */
+    fun format(cents: Long, signed: Boolean = false): String {
+        val negative = cents < 0
+        // Long.MIN_VALUE n'a pas d'opposé : impossible avec MAX_CENTS, on borne par sécurité.
+        val abs = if (cents == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(cents)
+        val euros = abs / 100
+        val rest = (abs % 100).toInt()
+        val grouped = euros.toString().reversed().chunked(3).joinToString(NNBSP.toString()).reversed()
+        val sign = when {
+            negative -> MINUS.toString()
+            signed && cents > 0 -> "+"
+            else -> ""
+        }
+        return "$sign$grouped,${rest.toString().padStart(2, '0')}$NBSP€"
+    }
+
+    /** Valeur à pré-remplir dans un champ d'édition : "1234,56". */
+    fun toInput(cents: Long): String {
+        val abs = kotlin.math.abs(cents)
+        return "${abs / 100},${(abs % 100).toString().padStart(2, '0')}"
+    }
+}

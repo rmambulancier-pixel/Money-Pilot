@@ -1,0 +1,314 @@
+package app.moneypilot.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.domain.CategoryKind
+import app.moneypilot.domain.FinanceEngine
+import app.moneypilot.domain.Money
+import app.moneypilot.domain.TxKind
+import app.moneypilot.ui.MainViewModel
+import app.moneypilot.ui.Route
+import app.moneypilot.ui.components.AmountField
+import app.moneypilot.ui.components.BackTopBar
+import app.moneypilot.ui.components.ConfirmDialog
+import app.moneypilot.ui.components.DateField
+import app.moneypilot.ui.components.Dropdown
+import app.moneypilot.ui.components.MonthSelector
+import app.moneypilot.ui.components.SectionTitle
+import app.moneypilot.ui.components.fr
+import app.moneypilot.ui.theme.expenseColor
+import app.moneypilot.ui.theme.incomeColor
+import java.time.LocalDate
+import java.time.YearMonth
+
+@Composable
+fun OperationsScreen(vm: MainViewModel) {
+    val txs by vm.transactions.collectAsStateWithLifecycle()
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    val month by vm.month.collectAsStateWithLifecycle()
+    var walletFilter by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val catName = remember(cats) { cats.associate { it.id to it.name } }
+    val walletName = remember(wallets) { wallets.associate { it.id to it.name } }
+    val list = remember(txs, month, walletFilter) {
+        txs.filter {
+            val d = LocalDate.ofEpochDay(it.dateEpochDay)
+            YearMonth.from(d) == month && (walletFilter == null || it.walletId == walletFilter)
+        }
+    }
+    // En vue « tous portefeuilles », un virement est affiché une seule fois (jambe débit).
+    val shown = remember(list, walletFilter) {
+        if (walletFilter != null) list else list.filter { it.kind != TxKind.TRANSFER || it.amountCents < 0 }
+    }
+    val summary = remember(list) { FinanceEngine.monthSummary(list, month) }
+    val byDay = remember(shown) { shown.groupBy { it.dateEpochDay } }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(onClick = { vm.push(Route.TxEditor(expense = true)) }) {
+                Icon(Icons.Filled.Add, contentDescription = "Nouvelle opération")
+            }
+        },
+    ) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+            item { MonthSelector(month) { vm.month.value = it } }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = walletFilter == null, onClick = { walletFilter = null }, label = { Text("Tous") })
+                    wallets.filter { !it.archived }.forEach { w ->
+                        FilterChip(selected = walletFilter == w.id, onClick = { walletFilter = w.id }, label = { Text(w.name) })
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Entrées ${Money.format(summary.incomeCents)}", color = incomeColor())
+                    Text("Sorties ${Money.format(summary.expenseCents)}", color = expenseColor())
+                }
+            }
+            if (shown.isEmpty()) {
+                item { Text("Aucune opération ce mois-ci.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            byDay.forEach { (day, rows) ->
+                item(key = "d$day") { SectionTitle(LocalDate.ofEpochDay(day).fr()) }
+                items(rows, key = { it.id }) { t ->
+                    TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs) {
+                        if (t.kind == TxKind.TRANSFER) vm.push(Route.TransferEditor(t.transferGroupId))
+                        else vm.push(Route.TxEditor(txId = t.id))
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(88.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun TxRow(
+    t: TransactionEntity,
+    catName: Map<Long, String>,
+    walletName: Map<Long, String>,
+    singleWallet: Boolean,
+    txs: List<TransactionEntity>,
+    onClick: () -> Unit,
+) {
+    val sub = when (t.kind) {
+        TxKind.TRANSFER -> {
+            val other = txs.firstOrNull { it.transferGroupId == t.transferGroupId && it.id != t.id }
+            val from = if (t.amountCents < 0) t.walletId else other?.walletId
+            val to = if (t.amountCents < 0) other?.walletId else t.walletId
+            "Virement : ${walletName[from] ?: "?"} → ${walletName[to] ?: "?"}"
+        }
+        else -> listOfNotNull(t.categoryId?.let { catName[it] } ?: "Sans catégorie", walletName[t.walletId]).joinToString(" · ")
+    }
+    val amountText = when {
+        t.kind == TxKind.TRANSFER && !singleWallet -> Money.format(-t.amountCents)
+        else -> Money.format(t.amountCents, signed = true)
+    }
+    val color = when {
+        t.kind == TxKind.TRANSFER && !singleWallet -> MaterialTheme.colorScheme.onSurface
+        t.amountCents >= 0 -> incomeColor()
+        else -> expenseColor()
+    }
+    ListItem(
+        headlineContent = { Text(t.label.ifBlank { "(sans libellé)" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = { Text(amountText, color = color, style = MaterialTheme.typography.titleMedium) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val cats by vm.categories.collectAsStateWithLifecycle()
+
+    var loaded by remember { mutableStateOf(route.txId == null) }
+    var existing by remember { mutableStateOf<TransactionEntity?>(null) }
+    var expense by rememberSaveable { mutableStateOf(route.expense) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var walletId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var dateDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(route.txId) {
+        val id = route.txId ?: return@LaunchedEffect
+        vm.repo.getTransaction(id)?.let { t ->
+            existing = t
+            expense = t.kind == TxKind.EXPENSE
+            amount = Money.toInput(t.amountCents)
+            label = t.label
+            note = t.note
+            categoryId = t.categoryId
+            walletId = t.walletId
+            dateDay = t.dateEpochDay
+        }
+        loaded = true
+    }
+    val activeWallets = wallets.filter { !it.archived || it.id == walletId }
+    LaunchedEffect(activeWallets) { if (walletId == null) walletId = activeWallets.firstOrNull()?.id }
+
+    val kindCats = cats.filter { it.kind == (if (expense) CategoryKind.EXPENSE else CategoryKind.INCOME) && (!it.archived || it.id == categoryId) }
+    val cents = Money.parseEurosToCents(amount)
+    val canSave = loaded && cents != null && cents > 0 && walletId != null
+
+    Scaffold(topBar = {
+        BackTopBar(if (route.txId == null) "Nouvelle opération" else "Modifier l'opération", vm::pop) {
+            if (existing != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Supprimer") }
+        }
+    }) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = expense, onClick = { if (!expense) { expense = true; categoryId = null } },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Dépense") }
+                SegmentedButton(selected = !expense, onClick = { if (expense) { expense = false; categoryId = null } },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Revenu") }
+            }
+            AmountField(amount, { amount = it })
+            OutlinedTextField(label, { label = it }, label = { Text("Libellé") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Dropdown("Catégorie", kindCats, kindCats.firstOrNull { it.id == categoryId }, { it.name }, { categoryId = it.id }, Modifier.fillMaxWidth())
+            Dropdown("Portefeuille", activeWallets, activeWallets.firstOrNull { it.id == walletId }, { it.name }, { walletId = it.id }, Modifier.fillMaxWidth())
+            DateField(LocalDate.ofEpochDay(dateDay), { dateDay = it.toEpochDay() })
+            OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+            Button(
+                enabled = canSave,
+                onClick = {
+                    vm.run(success = "Opération enregistrée", then = vm::pop) {
+                        saveIncomeOrExpense(
+                            id = existing?.id,
+                            kind = if (expense) TxKind.EXPENSE else TxKind.INCOME,
+                            walletId = walletId!!, amountCents = cents!!, categoryId = categoryId,
+                            label = label, note = note, date = LocalDate.ofEpochDay(dateDay),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Enregistrer") }
+        }
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Supprimer cette opération ?",
+            text = "Elle sera placée dans la corbeille et pourra être restaurée.",
+            confirmLabel = "Mettre à la corbeille",
+            onConfirm = { existing?.let { t -> vm.run("Opération mise à la corbeille", then = vm::pop) { moveToTrash(t) } } },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+fun TransferEditorScreen(vm: MainViewModel, route: Route.TransferEditor) {
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
+    var loaded by remember { mutableStateOf(route.groupId == null) }
+    var legs by remember { mutableStateOf<List<TransactionEntity>>(emptyList()) }
+    var fromId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var toId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
+    var dateDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(route.groupId) {
+        val g = route.groupId ?: return@LaunchedEffect
+        val l = vm.repo.getTransferLegs(g)
+        legs = l
+        l.firstOrNull { it.amountCents < 0 }?.let {
+            fromId = it.walletId; amount = Money.toInput(it.amountCents); label = it.label; dateDay = it.dateEpochDay
+        }
+        l.firstOrNull { it.amountCents > 0 }?.let { toId = it.walletId }
+        loaded = true
+    }
+    val active = wallets.filter { !it.archived || it.id == fromId || it.id == toId }
+    val cents = Money.parseEurosToCents(amount)
+    val sameWallet = fromId != null && fromId == toId
+    val canSave = loaded && cents != null && cents > 0 && fromId != null && toId != null && !sameWallet
+
+    Scaffold(topBar = {
+        BackTopBar(if (route.groupId == null) "Nouveau virement" else "Modifier le virement", vm::pop) {
+            if (legs.isNotEmpty()) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Supprimer") }
+        }
+    }) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Un virement interne déplace de l'argent entre vos portefeuilles. Il ne compte ni comme revenu ni comme dépense.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Dropdown("Depuis", active, active.firstOrNull { it.id == fromId }, { it.name }, { fromId = it.id }, Modifier.fillMaxWidth())
+            Dropdown("Vers", active, active.firstOrNull { it.id == toId }, { it.name }, { toId = it.id }, Modifier.fillMaxWidth())
+            if (sameWallet) Text("Choisissez deux portefeuilles différents.", color = MaterialTheme.colorScheme.error)
+            AmountField(amount, { amount = it })
+            OutlinedTextField(label, { label = it }, label = { Text("Libellé (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            DateField(LocalDate.ofEpochDay(dateDay), { dateDay = it.toEpochDay() })
+            Button(
+                enabled = canSave,
+                onClick = {
+                    vm.run("Virement enregistré", then = vm::pop) {
+                        saveTransfer(route.groupId, fromId!!, toId!!, cents!!, label, LocalDate.ofEpochDay(dateDay))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Enregistrer") }
+        }
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Supprimer ce virement ?",
+            text = "Les deux mouvements (départ et arrivée) seront placés ensemble dans la corbeille.",
+            confirmLabel = "Mettre à la corbeille",
+            onConfirm = { legs.firstOrNull()?.let { t -> vm.run("Virement mis à la corbeille", then = vm::pop) { moveToTrash(t) } } },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}

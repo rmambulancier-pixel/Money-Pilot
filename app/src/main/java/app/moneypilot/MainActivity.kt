@@ -1,0 +1,275 @@
+package app.moneypilot
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.moneypilot.data.Repository
+import app.moneypilot.ui.MainViewModel
+import app.moneypilot.ui.Route
+import app.moneypilot.ui.Tab
+import app.moneypilot.ui.screens.AboutScreen
+import app.moneypilot.ui.screens.BackupScreen
+import app.moneypilot.ui.screens.BudgetsScreen
+import app.moneypilot.ui.screens.CategoriesScreen
+import app.moneypilot.ui.screens.HomeScreen
+import app.moneypilot.ui.screens.MoreScreen
+import app.moneypilot.ui.screens.OperationsScreen
+import app.moneypilot.ui.screens.RuleEditorScreen
+import app.moneypilot.ui.screens.ScheduleScreen
+import app.moneypilot.ui.screens.SecurityScreen
+import app.moneypilot.ui.screens.TransferEditorScreen
+import app.moneypilot.ui.screens.TrashScreen
+import app.moneypilot.ui.screens.TxEditorScreen
+import app.moneypilot.ui.screens.WalletEditorScreen
+import app.moneypilot.ui.screens.WalletsScreen
+import app.moneypilot.ui.theme.MoneyPilotTheme
+import kotlin.system.exitProcess
+
+// FragmentActivity (et non ComponentActivity) : obligatoire pour BiometricPrompt.
+class MainActivity : FragmentActivity() {
+
+    private val app get() = application as MoneyPilotApp
+    private var locked by mutableStateOf(true)
+    private var authError by mutableStateOf<String?>(null)
+    /** Évite une double invite quand l'écran de code Android met l'activité en pause. */
+    private var authInProgress = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        applySecureFlag(app.settings.secureScreen)
+        locked = needsLock()
+
+        val repo = app.repository()
+        setContent {
+            MoneyPilotTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    repo.fold(
+                        onSuccess = { r ->
+                            if (locked) LockScreen(authError) { authenticate() }
+                            else AppRoot(r)
+                        },
+                        onFailure = { e -> KeyErrorScreen(e.message ?: e.javaClass.simpleName) { wipeAndRestart() } },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (needsLock()) {
+            locked = true
+            authenticate()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !authInProgress) app.lastBackgroundAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun deviceSecure(): Boolean =
+        BiometricManager.from(this).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+
+    private fun needsLock(): Boolean {
+        if (!app.settings.lockEnabled || !deviceSecure()) return false
+        if (!app.unlocked) return true
+        val elapsed = SystemClock.elapsedRealtime() - app.lastBackgroundAt
+        return app.lastBackgroundAt != 0L && elapsed > app.settings.relockDelaySeconds * 1000L
+    }
+
+    private fun authenticate() {
+        if (!locked || authInProgress) return
+        authInProgress = true
+        authError = null
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                authInProgress = false
+                app.unlocked = true
+                app.lastBackgroundAt = 0L
+                locked = false
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                authInProgress = false
+                authError = errString.toString()
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Déverrouiller MoneyPilot")
+            .setSubtitle("Vos données financières sont protégées")
+            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    fun applySecureFlag(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun wipeAndRestart() {
+        app.wipeEverything()
+        app.settings.lastBackupAt = 0L
+        val intent = packageManager.getLaunchIntentForPackage(packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        startActivity(intent)
+        finishAffinity()
+        exitProcess(0)
+    }
+
+    @Composable
+    private fun AppRoot(repo: Repository) {
+        val vm: MainViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(repo) as T
+        })
+        val tab by vm.tab.collectAsStateWithLifecycle()
+        val stack by vm.stack.collectAsStateWithLifecycle()
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+
+        BackHandler(enabled = stack.isNotEmpty()) { vm.pop() }
+        BackHandler(enabled = stack.isEmpty() && tab != Tab.HOME) { vm.selectTab(Tab.HOME) }
+
+        val top = stack.lastOrNull()
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (top == null) {
+                    NavigationBar {
+                        Tab.entries.forEach { t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { vm.selectTab(t) },
+                                icon = {
+                                    Icon(
+                                        when (t) {
+                                            Tab.HOME -> Icons.Filled.Home
+                                            Tab.OPERATIONS -> Icons.AutoMirrored.Filled.List
+                                            Tab.BUDGETS -> Icons.Filled.ShoppingCart
+                                            Tab.SCHEDULE -> Icons.Filled.DateRange
+                                            Tab.MORE -> Icons.Filled.Menu
+                                        },
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = { Text(t.label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { pad ->
+            Surface(Modifier.fillMaxSize().padding(pad)) {
+                when (top) {
+                    null -> when (tab) {
+                        Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt)
+                        Tab.OPERATIONS -> OperationsScreen(vm)
+                        Tab.BUDGETS -> BudgetsScreen(vm)
+                        Tab.SCHEDULE -> ScheduleScreen(vm)
+                        Tab.MORE -> MoreScreen(vm)
+                    }
+                    is Route.TxEditor -> TxEditorScreen(vm, top)
+                    is Route.TransferEditor -> TransferEditorScreen(vm, top)
+                    is Route.WalletEditor -> WalletEditorScreen(vm, top)
+                    is Route.RuleEditor -> RuleEditorScreen(vm, top)
+                    Route.Wallets -> WalletsScreen(vm)
+                    Route.Categories -> CategoriesScreen(vm)
+                    Route.Trash -> TrashScreen(vm)
+                    Route.Backup -> BackupScreen(vm, app.settings)
+                    Route.Security -> SecurityScreen(vm, app.settings, deviceSecure(), ::applySecureFlag) { wipeAndRestart() }
+                    Route.About -> AboutScreen(vm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LockScreen(error: String?, onUnlock: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(64.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("MoneyPilot est verrouillé", style = MaterialTheme.typography.titleLarge)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onUnlock) { Text("Déverrouiller") }
+    }
+}
+
+@Composable
+private fun KeyErrorScreen(message: String, onWipe: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Base de données inaccessible", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(12.dp))
+        Text(message, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Rien n'a été effacé. Si vous possédez une sauvegarde .mpbk, vous pouvez réinitialiser l'application puis la restaurer.",
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(24.dp))
+        if (!confirm) OutlinedButton(onClick = { confirm = true }) { Text("Réinitialiser l'application") }
+        else Button(onClick = onWipe) { Text("Confirmer : tout effacer") }
+    }
+}

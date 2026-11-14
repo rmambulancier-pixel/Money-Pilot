@@ -1,0 +1,147 @@
+package app.moneypilot.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface WalletDao {
+    @Query("SELECT * FROM wallets ORDER BY archived, id")
+    fun observeAll(): Flow<List<WalletEntity>>
+
+    @Query("SELECT * FROM wallets")
+    suspend fun getAll(): List<WalletEntity>
+
+    @Insert
+    suspend fun insert(w: WalletEntity): Long
+
+    @Update
+    suspend fun update(w: WalletEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<WalletEntity>)
+
+    @Query("DELETE FROM wallets")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY kind, archived, name COLLATE NOCASE")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories")
+    suspend fun getAll(): List<CategoryEntity>
+
+    @Insert
+    suspend fun insert(c: CategoryEntity): Long
+
+    @Update
+    suspend fun update(c: CategoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<CategoryEntity>)
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TransactionDao {
+    @Query("SELECT * FROM transactions WHERE deleted_at IS NULL ORDER BY date_epoch_day DESC, id DESC")
+    fun observeActive(): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC")
+    fun observeDeleted(): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAll(): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getById(id: Long): TransactionEntity?
+
+    @Query("SELECT * FROM transactions WHERE transfer_group_id = :groupId")
+    suspend fun getByTransferGroup(groupId: String): List<TransactionEntity>
+
+    @Insert
+    suspend fun insert(t: TransactionEntity): Long
+
+    @Update
+    suspend fun update(t: TransactionEntity)
+
+    @Query("UPDATE transactions SET deleted_at = :at, updated_at = :at WHERE id IN (:ids)")
+    suspend fun softDelete(ids: List<Long>, at: Long)
+
+    @Query("UPDATE transactions SET deleted_at = NULL, updated_at = :at WHERE id IN (:ids)")
+    suspend fun restore(ids: List<Long>, at: Long)
+
+    @Query("DELETE FROM transactions WHERE id IN (:ids) AND deleted_at IS NOT NULL")
+    suspend fun purge(ids: List<Long>)
+
+    @Query("DELETE FROM transactions WHERE deleted_at IS NOT NULL")
+    suspend fun purgeAllDeleted()
+
+    @Query("UPDATE transactions SET recurring_rule_id = NULL WHERE recurring_rule_id = :ruleId")
+    suspend fun detachRule(ruleId: Long)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE wallet_id = :walletId")
+    suspend fun countForWallet(walletId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<TransactionEntity>)
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budgets")
+    fun observeAll(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets")
+    suspend fun getAll(): List<BudgetEntity>
+
+    @Upsert
+    suspend fun upsert(b: BudgetEntity)
+
+    @Query("DELETE FROM budgets WHERE category_id = :categoryId")
+    suspend fun deleteForCategory(categoryId: Long)
+
+    @Query("SELECT * FROM budgets WHERE category_id = :categoryId")
+    suspend fun getForCategory(categoryId: Long): BudgetEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<BudgetEntity>)
+
+    @Query("DELETE FROM budgets")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RecurringRuleDao {
+    @Query("SELECT * FROM recurring_rules ORDER BY active DESC, day_of_month")
+    fun observeAll(): Flow<List<RecurringRuleEntity>>
+
+    @Query("SELECT * FROM recurring_rules")
+    suspend fun getAll(): List<RecurringRuleEntity>
+
+    @Insert
+    suspend fun insert(r: RecurringRuleEntity): Long
+
+    @Update
+    suspend fun update(r: RecurringRuleEntity)
+
+    @Query("DELETE FROM recurring_rules WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<RecurringRuleEntity>)
+
+    @Query("DELETE FROM recurring_rules")
+    suspend fun deleteAll()
+}
