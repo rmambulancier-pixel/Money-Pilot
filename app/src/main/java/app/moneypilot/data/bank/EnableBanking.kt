@@ -218,13 +218,19 @@ class EnableBankingClient(
     fun balance(accountUid: String): Long? = parseBalance(call("GET", "/accounts/$accountUid/balances"))
 
     /** Toutes les opérations depuis [from], pages comprises (on suit continuation_key jusqu'au bout). */
-    fun transactions(accountUid: String, from: LocalDate): List<ImportedLine> {
+    /**
+     * [longest] = true : demande à la banque tout l'historique disponible (stratégie « longest »).
+     * À utiliser juste après l'autorisation : beaucoup de banques ne donnent l'historique complet
+     * que pendant l'heure qui suit, puis seulement 90 jours.
+     */
+    fun transactions(accountUid: String, from: LocalDate, longest: Boolean = false): List<ImportedLine> {
         val out = mutableListOf<ImportedLine>()
         var key: String? = null
         var guard = 0
         do {
             val q = buildString {
                 append("/accounts/$accountUid/transactions?date_from=$from")
+                if (longest) append("&strategy=longest")
                 if (key != null) append("&continuation_key=" + URLEncoder.encode(key, "UTF-8"))
             }
             val (lines, next) = parseTransactions(call("GET", q), accountUid)

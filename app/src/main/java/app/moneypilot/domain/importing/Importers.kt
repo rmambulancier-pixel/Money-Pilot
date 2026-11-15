@@ -138,14 +138,21 @@ object CsvParser {
         return out
     }
 
-    private data class Columns(val date: Int, val label: List<Int>, val amount: Int?, val debit: Int?, val credit: Int?)
+    private data class Columns(
+        val date: Int, val label: List<Int>, val amount: Int?, val debit: Int?, val credit: Int?,
+        val state: Int? = null, val fee: Int? = null, val currency: Int? = null,
+    )
 
     private fun findColumns(header: List<String>): Columns? {
         val h = header.map { Text.fold(it) }
         fun idx(pred: (String) -> Boolean) = h.indexOfFirst(pred).takeIf { it >= 0 }
-        val date = idx { it == "DATE" || it.startsWith("DATE OPERATION") || it.startsWith("DATE D OPERATION") || it == "DATE COMPTABLE" || it.startsWith("DATE DE COMPTABILISATION") }
+        val date = idx { it == "DATE DE FIN" }
+            ?: idx { it == "DATE" || it.startsWith("DATE OPERATION") || it.startsWith("DATE D OPERATION") || it == "DATE COMPTABLE" || it.startsWith("DATE DE COMPTABILISATION") }
             ?: idx { it.startsWith("DATE") && !it.contains("VALEUR") }
             ?: idx { it.startsWith("DATE") }
+            // Revolut : « Completed Date » / « Date de fin » (date de comptabilisation) de préférence.
+            ?: idx { it.contains("COMPLETED DATE") }
+            ?: idx { it.contains("DATE") }
             ?: return null
         val labels = h.indices.filter { i ->
             val c = h[i]
@@ -156,7 +163,10 @@ object CsvParser {
         val debit = idx { it.startsWith("DEBIT") }
         val credit = idx { it.startsWith("CREDIT") }
         if (amount == null && debit == null && credit == null) return null
-        return Columns(date, labels, amount, debit, credit)
+        val state = idx { it == "STATE" || it == "ETAT" || it == "STATUT" }
+        val fee = idx { it == "FEE" || it == "FRAIS" }
+        val currency = idx { it == "CURRENCY" || it == "DEVISE" }
+        return Columns(date, labels, amount, debit, credit, state, fee, currency)
     }
 
     fun parse(bytes: ByteArray): List<ImportedLine> {
@@ -179,6 +189,11 @@ object CsvParser {
         for (l in lines.drop(headerIndex + 1)) {
             val f = splitLine(l, sep)
             val date = f.getOrNull(cols.date)?.let { parseDate(it) } ?: continue // lignes de total, pieds de page...
+            // Opérations annulées, en attente ou dans une autre devise : ignorées.
+            val st = cols.state?.let { Text.fold(f.getOrNull(it) ?: "") } ?: ""
+            if (st.isNotEmpty() && st != "COMPLETED" && st != "TERMINE" && st != "EFFECTUE") continue
+            val cur = cols.currency?.let { f.getOrNull(it)?.trim()?.uppercase() } ?: ""
+            if (cur.isNotEmpty() && cur != "EUR") continue
             val amount: Long = when {
                 cols.amount != null -> f.getOrNull(cols.amount)?.let { parseSignedAmount(it) }
                 else -> {
@@ -190,7 +205,7 @@ object CsvParser {
                         else -> null
                     }
                 }
-            } ?: continue
+            }?.let { a -> a - (cols.fee?.let { i -> f.getOrNull(i)?.let { parseSignedAmount(it) } } ?: 0L).let { kotlin.math.abs(it) } } ?: continue
             if (amount == 0L) continue
             val label = cols.label.mapNotNull { f.getOrNull(it) }.filter { it.isNotBlank() }.distinct()
                 .joinToString(" ").replace(Regex("\\s+"), " ").trim().ifBlank { "Opération" }

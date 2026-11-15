@@ -108,4 +108,30 @@ class ImportersTest {
         assertEquals(ImportPlanner.Status.POSSIBLE_DUPLICATE, dup.status)
         assertEquals(2L, dup.matchedTxId)
     }
+
+    @Test fun csv_revolut_anglais() {
+        val csv = """Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+CARD_PAYMENT,Current,2025-03-02 12:01:10,2025-03-03 08:00:00,Carrefour,-23.40,0.00,EUR,COMPLETED,500.00
+TOPUP,Current,2025-03-04 09:00:00,2025-03-04 09:00:01,Top-up by *1234,100.00,0.00,EUR,COMPLETED,600.00
+CARD_PAYMENT,Current,2025-03-05 10:00:00,,Amazon,-15.00,0.00,EUR,PENDING,585.00
+EXCHANGE,Current,2025-03-06 10:00:00,2025-03-06 10:00:00,Exchanged to USD,-50.00,0.50,EUR,COMPLETED,534.50
+CARD_PAYMENT,Current,2025-03-07 10:00:00,2025-03-07 10:00:00,Shop NY,-10.00,0.00,USD,COMPLETED,40.00
+"""
+        val l = CsvParser.parse(csv.toByteArray())
+        assertEquals(3, l.size)
+        assertEquals(LocalDate.of(2025, 3, 3), l[0].date)
+        assertEquals(-2340L, l[0].amountCents)
+        assertEquals(10000L, l[1].amountCents)
+        assertEquals(-5050L, l[2].amountCents) // frais inclus
+    }
+
+    @Test fun csv_revolut_francais() {
+        val csv = """Type,Produit,Date de début,Date de fin,Description,Montant,Frais,Devise,État,Solde
+Paiement par carte,Actuel,2025-06-01 10:00:00,2025-06-02 10:00:00,Leclerc,"-45,90",0,EUR,TERMINÉ,100
+"""
+        val l = CsvParser.parse(csv.toByteArray())
+        assertEquals(1, l.size)
+        assertEquals(LocalDate.of(2025, 6, 2), l[0].date)
+        assertEquals(-4590L, l[0].amountCents)
+    }
 }

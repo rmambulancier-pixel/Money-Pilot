@@ -198,6 +198,8 @@ class Repository(private val db: AppDatabase) {
     suspend fun saveBankLink(l: BankLinkEntity) {
         val existing = db.bankLinks().byUid(l.accountUid)
         db.bankLinks().upsert(l.copy(id = existing?.id ?: l.id))
+        // (Une liaison créée après autorisation a lastSyncMillis = null : la synchro suivante
+        // redemande tout l'historique ; les doublons sont écartés par l'identifiant bancaire.)
     }
     suspend fun deleteBankLink(id: Long) = db.bankLinks().delete(id)
     suspend fun bankLinksNow() = db.bankLinks().getAll()

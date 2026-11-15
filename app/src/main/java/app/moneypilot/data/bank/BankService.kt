@@ -82,16 +82,21 @@ class BankService(context: Context) {
     }
 
     /**
-     * Récupère les opérations d'un compte relié. Premier passage : 90 jours d'historique
-     * (limite fréquente des banques après la première heure). Ensuite : depuis la dernière
+     * Récupère les opérations d'un compte relié. Premier passage : tout l'historique disponible
+     * (repli sur 90 jours si la banque refuse). Ensuite : depuis la dernière
      * synchronisation moins 10 jours, pour rattraper les opérations comptabilisées en retard.
      */
     suspend fun fetch(link: BankLinkEntity, today: LocalDate = LocalDate.now()): Fetched = withContext(Dispatchers.IO) {
         val c = client()
-        val from = link.lastSyncMillis?.let {
-            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().minusDays(10)
-        } ?: today.minusDays(89)
-        val lines = c.transactions(link.accountUid, from)
+        val first = link.lastSyncMillis == null
+        val lines = if (first) {
+            // Première synchro (juste après l'autorisation) : tout l'historique que la banque accepte de donner.
+            runCatching { c.transactions(link.accountUid, today.minusYears(5), longest = true) }
+                .getOrElse { c.transactions(link.accountUid, today.minusDays(89)) }
+        } else {
+            val from = Instant.ofEpochMilli(link.lastSyncMillis!!).atZone(ZoneId.systemDefault()).toLocalDate().minusDays(10)
+            c.transactions(link.accountUid, from)
+        }
         val balance = runCatching { c.balance(link.accountUid) }.getOrNull()
         Fetched(lines, balance)
     }
