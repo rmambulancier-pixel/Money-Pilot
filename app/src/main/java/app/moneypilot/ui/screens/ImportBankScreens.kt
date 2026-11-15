@@ -391,7 +391,7 @@ fun BankScreen(vm: MainViewModel, bank: BankService, settings: app.moneypilot.Ap
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Synchronisation automatique")
-                            Text("À l'ouverture de l'app, au plus toutes les 6 h. Les doublons probables restent à vérifier.",
+                            Text("À l'ouverture de l'app (au plus toutes les 2 h) et en arrière-plan (toutes les 6 à 8 h). Les doublons probables restent à vérifier.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         androidx.compose.material3.Switch(autoSync, { autoSync = it; settings.autoBankSync = it })

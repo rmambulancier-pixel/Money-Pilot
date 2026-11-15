@@ -28,7 +28,8 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
         /** Opérations en attente par portefeuille ; null = aucun compte relu cette fois-ci. */
         val pending: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>? = null)
 
-    suspend fun run(savingsWalletId: Long, force: Boolean): Result {
+    /** [minAgeMillis] : âge minimal de la dernière synchro pour en relancer une (2 h à l'ouverture, 6 h en arrière-plan). */
+    suspend fun run(savingsWalletId: Long, force: Boolean, minAgeMillis: Long = 2 * 3_600_000L): Result {
         if (!bank.isConfigured || !LOCK.tryLock()) return Result()
         try {
             var added = 0
@@ -37,7 +38,9 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
             val now = System.currentTimeMillis()
             for (l in repo.bankLinksNow()) {
                 if (l.validUntilMillis < now) continue
-                if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < 6 * 3_600_000L) continue
+                if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < minAgeMillis) continue
+                // La banque a signalé sa limite de lectures : on attend avant de la solliciter à nouveau.
+                if ((BACKOFF[l.id] ?: 0L) > now) { if (force) errors += "${l.bankName} : limite de lectures de la banque atteinte, réessaie plus tard"; continue }
                 try {
                     val f = bank.fetch(l)
                     pending[l.walletId] = f.pending
@@ -49,6 +52,9 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
                     repo.saveBankLink(l.copy(lastSyncMillis = now, lastBankBalanceCents = f.bankBalanceCents ?: l.lastBankBalanceCents))
                     val dups = plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE }
                     if (dups.isNotEmpty()) reviews += Review("À vérifier : ${l.bankName}", l.walletId, dups, l.id, f.bankBalanceCents)
+                } catch (e: EnableBankingClient.ApiException) {
+                    if (e.status == 429) { BACKOFF[l.id] = now + 6 * 3_600_000L; if (force) errors += "${l.bankName} : limite de lectures de la banque atteinte (environ 4 par jour hors utilisation), nouvel essai dans 6 h" }
+                    else errors += "${l.bankName} : ${e.message ?: "synchronisation impossible"}"
                 } catch (e: Exception) {
                     errors += "${l.bankName} : ${e.message ?: "synchronisation impossible"}"
                 }
@@ -66,7 +72,10 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
         }
     }
 
-    companion object { private val LOCK = Mutex() }
+    companion object {
+        private val LOCK = Mutex()
+        private val BACKOFF = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    }
 }
 
 object Notifier {
@@ -102,7 +111,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             var added = 0
             val bank = BankService(app)
             if (app.settings.autoBankSync && bank.isConfigured) {
-                added = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false).added }.getOrDefault(0)
+                added = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L).added }.getOrDefault(0)
             }
             val s = repo.snapshot()
             val alerts = Alerts.compute(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis())
