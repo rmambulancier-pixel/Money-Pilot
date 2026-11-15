@@ -81,7 +81,7 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                             Text("${g.count} opération${if (g.count > 1) "s" else ""} · ${if (g.expense) "dépense" else "revenu"}")
                             if (sug != null && sugId != null) {
                                 Text("Proposition : ${sug.category} (${sug.detail})", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { vm.run { val n = categorizeMerchant(g.key, sugId); vm.toast("$n opération(s) classée(s) en ${sug.category}") } }) { Text("Accepter") }
+                                TextButton(onClick = { vm.run { val n = categorizeGroup(g.ids, g.key, sugId); vm.toast("$n opération(s) classée(s) en ${sug.category}") } }) { Text("Accepter") }
                             } else if (g.expense && results.containsKey(g.key)) {
                                 Text("Introuvable sur Internet", style = MaterialTheme.typography.bodySmall)
                             }
@@ -103,7 +103,7 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                     options.forEach { c ->
                         TextButton(onClick = {
                             picking = null
-                            vm.run { val n = categorizeMerchant(g.key, c.id); vm.toast("$n opération(s) classée(s) en ${c.name}") }
+                            vm.run { val n = categorizeGroup(g.ids, g.key, c.id); vm.toast("$n opération(s) classée(s) en ${c.name}") }
                         }) { Text(c.name) }
                     }
                 }

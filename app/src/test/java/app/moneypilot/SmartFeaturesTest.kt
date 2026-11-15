@@ -233,4 +233,17 @@ class SmartFeaturesTest {
         assertEquals(22L, c.guess("Frais d'abonnement Metal", expense = true))
         assertEquals(1L, c.guess("E.Leclerc", expense = true))
     }
+
+    @Test fun groupes_a_categoriser_et_regle_sur_libelle_code() {
+        val list = listOf(
+            TransactionEntity(1, 1, -2799, TxKind.EXPENSE, null, "Hetm192 4710907 Hetm192", "", 1),
+            TransactionEntity(2, 1, -1500, TxKind.EXPENSE, null, "Sean", "", 1),
+            TransactionEntity(3, 1, -1500, TxKind.EXPENSE, null, "Sean", "", 2),
+        )
+        val g = app.moneypilot.domain.Uncategorized.groups(list)
+        assertEquals(listOf(listOf(2L, 3L), listOf(1L)), g.map { it.ids })
+        assertEquals("HETM192 4710907 HETM192", g[1].key)
+        // la règle apprise sur un libellé fait de codes reconnaît la prochaine opération identique
+        assertEquals(9L, Categorizer(emptyMap(), listOf(g[1].key to 9L)).guess("Hetm192 4710907 Hetm192", expense = true))
+    }
 }

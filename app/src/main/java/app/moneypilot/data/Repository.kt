@@ -134,6 +134,24 @@ class Repository(private val db: AppDatabase) {
         targets.size
     }
 
+    /**
+     * Classe précisément les opérations d'un groupe « À catégoriser » (par identifiants, sans recalcul de clé)
+     * et retient la règle pour les suivantes, y compris pour les libellés faits de codes.
+     */
+    suspend fun categorizeGroup(ids: List<Long>, key: String, categoryId: Long): Int = db.withTransaction {
+        val now = System.currentTimeMillis()
+        var n = 0
+        ids.forEach { id ->
+            val t = db.transactions().getById(id) ?: return@forEach
+            if (t.deletedAt == null && t.kind != TxKind.TRANSFER) { db.transactions().update(t.copy(categoryId = categoryId, updatedAt = now)); n++ }
+        }
+        if (key.length >= 3) {
+            val existing = db.categoryRules().byPattern(key)
+            db.categoryRules().upsert(CategoryRuleEntity(id = existing?.id ?: 0, pattern = key, categoryId = categoryId))
+        }
+        n
+    }
+
     /** Recatégorise les opérations sans catégorie avec les règles et mots-clés actuels. */
     suspend fun recategorizeUncategorized(): Int = db.withTransaction {
         val cat = categorizer()
