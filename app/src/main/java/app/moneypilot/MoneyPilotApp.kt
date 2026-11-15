@@ -70,6 +70,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("savings_wallet_id", 0L)
         set(v) = prefs.edit().putLong("savings_wallet_id", v).apply()
 
+    /** Ville ajoutée aux recherches de marchands sur Internet (ex. « Mont-de-Marsan »). */
+    var lookupCity: String
+        get() = prefs.getString("lookup_city", "") ?: ""
+        set(v) = prefs.edit().putString("lookup_city", v).apply()
+
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)
         set(v) = prefs.edit().putLong("last_backup_at", v).apply()

@@ -311,6 +311,26 @@ class Repository(private val db: AppDatabase) {
         return n
     }
 
+    /**
+     * Applique les codes d'activité (MCC) transmis par la banque aux opérations DÉJÀ importées et sans catégorie.
+     * Rapprochement par référence bancaire, sinon par (date, montant) quand il est unique.
+     * Retourne (lignes portant un code, opérations reclassées).
+     */
+    suspend fun applyMccCodes(walletId: Long, lines: List<app.moneypilot.domain.importing.ImportedLine>): Pair<Int, Int> = db.withTransaction {
+        val coded = lines.filter { !it.mcc.isNullOrBlank() }
+        if (coded.isEmpty()) return@withTransaction 0 to 0
+        val cat = categorizer()
+        val byRef = coded.associateBy { it.externalId }
+        val byDayAmount = coded.groupBy { it.date.toEpochDay() to it.amountCents }.filterValues { it.size == 1 }.mapValues { it.value.first() }
+        val now = System.currentTimeMillis()
+        var n = 0
+        db.transactions().activeForWallet(walletId).filter { it.categoryId == null && it.kind == TxKind.EXPENSE }.forEach { t ->
+            val line = t.externalId?.let { byRef[it] } ?: byDayAmount[t.dateEpochDay to t.amountCents] ?: return@forEach
+            cat.byMcc(line.mcc)?.let { db.transactions().update(t.copy(categoryId = it, updatedAt = now)); n++ }
+        }
+        coded.size to n
+    }
+
     // ---------- Objectifs ----------
 
     suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)

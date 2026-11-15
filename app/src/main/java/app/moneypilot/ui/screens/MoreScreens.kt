@@ -599,6 +599,7 @@ fun AboutScreen(vm: MainViewModel) {
             Text("MoneyPilot ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge)
             Text("Vos données restent sur ce téléphone.", style = MaterialTheme.typography.titleSmall)
             Text("• Le réseau ne sert qu'à la connexion bancaire, si vous l'activez : lecture seule via Enable Banking (agréé DSP2), en HTTPS. Sans elle, rien ne sort du téléphone.")
+            Text("• Recherche de commerces sur Internet (facultative, lancée à la main) : seuls le nom du commerce et la ville saisie partent vers OpenStreetMap, sans montant, date ni compte.")
             Text("• Aucune donnée financière n'est envoyée à un service d'intelligence artificielle. L'assistant répond avec le moteur de calcul local.")
             Text("• La dictée utilise la reconnaissance vocale du téléphone, en mode hors ligne de préférence (téléchargez le français dans les réglages Google pour être sûr qu'aucun son ne sorte).")
             Text("• La base est chiffrée en AES-256 (SQLCipher). Sa clé est protégée par la puce de sécurité du téléphone et n'en sort jamais.")

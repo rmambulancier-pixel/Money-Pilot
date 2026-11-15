@@ -270,7 +270,7 @@ class MainActivity : FragmentActivity() {
                     Route.Security -> SecurityScreen(vm, app.settings, deviceSecure(), ::applySecureFlag) { wipeAndRestart() }
                     Route.About -> AboutScreen(vm)
                     Route.Schedule -> ScheduleScreen(vm)
-                    Route.Categorize -> CategorizeScreen(vm)
+                    Route.Categorize -> CategorizeScreen(vm, bankService, app.settings)
                     Route.Coach -> CoachScreen(vm)
                     Route.Goals -> GoalsScreen(vm)
                     is Route.GoalEditor -> GoalEditorScreen(vm, top)

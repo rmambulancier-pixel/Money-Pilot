@@ -101,6 +101,13 @@ class BankService(context: Context) {
         Fetched(lines, balance)
     }
 
+    /** Relit tout l'historique que la banque veut bien redonner (pour récupérer les codes d'activité). */
+    suspend fun fetchHistory(link: BankLinkEntity, today: LocalDate = LocalDate.now()): List<ImportedLine> = withContext(Dispatchers.IO) {
+        val c = client()
+        runCatching { c.transactions(link.accountUid, today.minusYears(3), longest = true) }
+            .getOrElse { c.transactions(link.accountUid, today.minusDays(89)) }
+    }
+
     companion object {
         /** Adresse à déclarer dans le portail Enable Banking. Jamais chargée : l'app l'intercepte. */
         const val DEFAULT_REDIRECT = "https://localhost/moneypilot/callback"

@@ -33,11 +33,17 @@ import app.moneypilot.ui.components.BackTopBar
  * et devient une règle pour les suivantes.
  */
 @Composable
-fun CategorizeScreen(vm: MainViewModel) {
+fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankService, settings: app.moneypilot.AppSettings) {
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
     val groups = remember(txs) { Uncategorized.groups(txs) }
     var picking by remember { mutableStateOf<Uncategorized.Group?>(null) }
+    val results by vm.lookupResults.collectAsStateWithLifecycle()
+    val running by vm.lookupRunning.collectAsStateWithLifecycle()
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
+    var city by remember { mutableStateOf(settings.lookupCity) }
+    val eligible = remember(groups) { groups.filter { it.expense && app.moneypilot.data.bank.MerchantLookup.eligible(it.label, it.key) } }
+    val catId = remember(cats) { cats.filter { !it.archived }.associate { it.name to it.id } }
 
     Scaffold(topBar = { BackTopBar("À catégoriser", vm::pop) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -48,10 +54,39 @@ fun CategorizeScreen(vm: MainViewModel) {
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            if (groups.isNotEmpty()) item {
+                androidx.compose.material3.Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        Text("Aide automatique", style = MaterialTheme.typography.titleSmall)
+                        Text("Recherche Internet (OpenStreetMap) : seuls le nom du commerce et la ville ci-dessous sont envoyés, de façon anonyme. " +
+                            "Jamais de montant, de date, de compte ni de nom de personne. Chaque résultat est une proposition à accepter.",
+                            style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.material3.OutlinedTextField(city, { city = it; settings.lookupCity = it }, label = { Text("Ville habituelle (facultatif)") }, singleLine = true)
+                        androidx.compose.material3.Button(enabled = !running && eligible.isNotEmpty(), onClick = { vm.lookupMerchants(eligible.map { it.key }, city) }) {
+                            Text(if (running) "Recherche en cours… ${results.size} / ${eligible.size}" else "Chercher ${eligible.size} commerces sur Internet")
+                        }
+                        androidx.compose.material3.OutlinedButton(enabled = !syncing, onClick = { vm.rereadMerchantCodes(bank) }) {
+                            Text(if (syncing) "Lecture en cours…" else "Relire les codes d'activité depuis la banque")
+                        }
+                    }
+                }
+            }
             items(groups, key = { "${it.key}|${it.expense}" }) { g ->
+                val sug = if (g.expense) results[g.key] else null
+                val sugId = sug?.let { catId[it.category] ?: if (it.category == "Restaurants et sorties") catId["Loisirs"] else null }
                 ListItem(
                     headlineContent = { Text(g.label) },
-                    supportingContent = { Text("${g.count} opération${if (g.count > 1) "s" else ""} · ${if (g.expense) "dépense" else "revenu"}") },
+                    supportingContent = {
+                        Column {
+                            Text("${g.count} opération${if (g.count > 1) "s" else ""} · ${if (g.expense) "dépense" else "revenu"}")
+                            if (sug != null && sugId != null) {
+                                Text("Proposition : ${sug.category} (${sug.detail})", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { vm.run { val n = categorizeMerchant(g.key, sugId); vm.toast("$n opération(s) classée(s) en ${sug.category}") } }) { Text("Accepter") }
+                            } else if (g.expense && results.containsKey(g.key)) {
+                                Text("Introuvable sur Internet", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    },
                     trailingContent = { Text(Money.format(g.totalCents)) },
                     modifier = Modifier.clickable { picking = g },
                 )

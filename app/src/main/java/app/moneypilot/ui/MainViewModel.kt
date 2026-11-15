@@ -174,6 +174,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                         // On n'importe que les nouveautés ; les doublons probables NE sont PAS rapprochés ici.
                         val auto = plan.filter { it.status != ImportPlanner.Status.POSSIBLE_DUPLICATE }
                         added += repo.applyImport(l.walletId, auto, fresh, "BANK").inserted
+                        repo.applyMccCodes(l.walletId, f.lines)
                         repo.saveBankLink(l.copy(lastSyncMillis = now, lastBankBalanceCents = f.bankBalanceCents ?: l.lastBankBalanceCents))
                         val dups = plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE }
                         if (dups.isNotEmpty()) reviews += ImportSession("À vérifier : ${l.bankName}", l.walletId, "BANK", dups, l.id, f.bankBalanceCents)
@@ -236,6 +237,46 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         } else {
             importSession.value = null
             pop()
+        }
+    }
+
+    /** Redemande l'historique à la banque et classe les opérations sans catégorie grâce aux codes d'activité. */
+    fun rereadMerchantCodes(bank: app.moneypilot.data.bank.BankService) {
+        if (!bank.isConfigured || syncing.value) { if (!bank.isConfigured) toast("Aucune banque reliée"); return }
+        viewModelScope.launch {
+            syncing.value = true
+            var coded = 0; var done = 0
+            try {
+                for (l in repo.bankLinksNow().filter { it.validUntilMillis > System.currentTimeMillis() }) {
+                    try {
+                        val (c, n) = repo.applyMccCodes(l.walletId, bank.fetchHistory(l)); coded += c; done += n
+                    } catch (e: Exception) { toast("${l.bankName} : ${e.message ?: "lecture impossible"}") }
+                }
+                toast(if (coded == 0) "Ta banque ne transmet pas de code d'activité : rien à reclasser par ce moyen."
+                    else "$done opération(s) reclassée(s) ($coded lignes portaient un code d'activité)")
+            } finally { syncing.value = false }
+        }
+    }
+
+    val lookupResults = MutableStateFlow<Map<String, app.moneypilot.data.bank.MerchantLookup.Suggestion?>>(emptyMap())
+    val lookupRunning = MutableStateFlow(false)
+
+    /** Recherche Internet : un marchand par seconde (règle d'usage du service), nom du marchand seul. */
+    fun lookupMerchants(keys: List<String>, city: String) {
+        if (lookupRunning.value) return
+        viewModelScope.launch {
+            lookupRunning.value = true
+            val client = app.moneypilot.data.bank.MerchantLookup()
+            try {
+                for (k in keys) {
+                    if (lookupResults.value.containsKey(k)) continue
+                    val r = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.lookup(k, city) }
+                    } catch (e: Exception) { toast(e.message ?: "Recherche impossible"); break }
+                    lookupResults.value = lookupResults.value + (k to r)
+                    kotlinx.coroutines.delay(1100)
+                }
+            } finally { lookupRunning.value = false }
         }
     }
 
