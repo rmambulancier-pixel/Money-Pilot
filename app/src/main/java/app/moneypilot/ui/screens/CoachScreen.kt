@@ -50,6 +50,7 @@ fun CoachScreen(vm: MainViewModel) {
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val rep = remember(wallets, cats, txs, budgets) { Insights.report(wallets, cats, txs, budgets, LocalDate.now()) }
     val h = rep.health
+    val borrower = remember(wallets, cats, txs) { app.moneypilot.domain.BorrowerProfile.compute(wallets, cats, txs, LocalDate.now()) }
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val rules by vm.rules.collectAsStateWithLifecycle()
     val ruleKeys = remember(rules) { rules.map { app.moneypilot.domain.Text.merchantKey(it.label) }.toSet() }
@@ -104,6 +105,35 @@ fun CoachScreen(vm: MainViewModel) {
             if (rep.budgetSuggestions.isNotEmpty()) item {
                 Button(onClick = { vm.run { val n = applyBudgetSuggestions(rep.budgetSuggestions); vm.toast("$n budget(s) créé(s) : ajuste-les dans l'onglet Budgets") } },
                     modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Créer ${rep.budgetSuggestions.size} budgets à partir de ma moyenne") }
+            }
+            if (borrower.months > 0) {
+                item { SectionTitle("Profil emprunteur") }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${borrower.verdict} : ${borrower.good} critère(s) au vert sur ${borrower.rated}", style = MaterialTheme.typography.titleMedium)
+                        Text("Ce qu'un prêteur regarde sur tes relevés, calculé sur ce téléphone à partir de ${borrower.months} mois complet(s). " +
+                            "Ce n'est pas une note officielle : il n'en existe pas en France, chaque banque a sa propre grille.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(borrower.criteria, key = { "b-" + it.title }) { c ->
+                    val (word, color) = when (c.level) {
+                        app.moneypilot.domain.BorrowerProfile.Level.GOOD -> "Bon" to MaterialTheme.colorScheme.primary
+                        app.moneypilot.domain.BorrowerProfile.Level.WATCH -> "À surveiller" to MaterialTheme.colorScheme.tertiary
+                        app.moneypilot.domain.BorrowerProfile.Level.BAD -> "Point faible" to MaterialTheme.colorScheme.error
+                        app.moneypilot.domain.BorrowerProfile.Level.UNKNOWN -> "Inconnu" to MaterialTheme.colorScheme.outline
+                    }
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(c.title, style = MaterialTheme.typography.titleSmall)
+                                app.moneypilot.ui.components.Pill(word, color)
+                            }
+                            Text(c.value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(c.advice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             if (rep.recurring.isNotEmpty()) {
                 item { SectionTitle("Dépenses récurrentes détectées") }
