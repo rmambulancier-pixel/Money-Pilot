@@ -441,7 +441,7 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
                     busy = "Chiffrement en cours…"
                     scope.launch {
                         try {
-                            pendingExport = vm.repo.exportBackup(exportPwd.toCharArray(), BuildConfig.VERSION_NAME)
+                            pendingExport = vm.repo.exportBackup(exportPwd.toCharArray(), BuildConfig.VERSION_NAME, settings.exportable())
                             createDoc.launch("moneypilot-${LocalDate.now()}.mpbk")
                         } catch (e: Exception) {
                             busy = null
@@ -512,7 +512,7 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.run("Sauvegarde restaurée") { replaceAll(c) }
+                    vm.run("Sauvegarde restaurée") { replaceAll(c); settings.importFrom(c.settings) }
                     preview = null
                 }) { Text("Restaurer") }
             },

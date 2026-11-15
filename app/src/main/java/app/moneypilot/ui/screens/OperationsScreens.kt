@@ -351,6 +351,11 @@ fun TransferEditorScreen(vm: MainViewModel, route: Route.TransferEditor) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Enregistrer") }
+            if (route.groupId != null && legs.any { it.importSource != null }) {
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    vm.run("Virement défait : les opérations sont rétablies", then = vm::pop) { splitTransfer(route.groupId) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Ce n'est pas un virement interne") }
+            }
         }
     }
     if (confirmDelete) {

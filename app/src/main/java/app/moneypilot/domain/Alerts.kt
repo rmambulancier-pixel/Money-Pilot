@@ -1,0 +1,36 @@
+package app.moneypilot.domain
+
+import app.moneypilot.data.db.BankLinkEntity
+import app.moneypilot.data.db.BudgetEntity
+import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.RecurringRuleEntity
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.data.db.WalletEntity
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** Points à surveiller, affichés sur l'accueil et envoyés en notification. */
+object Alerts {
+    fun compute(
+        wallets: List<WalletEntity>, cats: List<CategoryEntity>, txs: List<TransactionEntity>, budgets: List<BudgetEntity>,
+        rules: List<RecurringRuleEntity>, links: List<BankLinkEntity>, today: LocalDate, nowMillis: Long,
+    ): List<String> {
+        val out = mutableListOf<String>()
+        val month = YearMonth.from(today)
+        val name = cats.associate { it.id to it.name }
+        FinanceEngine.budgetStatuses(budgets, txs, month).filter { it.exceeded }.forEach {
+            out += "Budget ${name[it.categoryId] ?: "?"} dépassé de ${Money.format(-it.remainingCents)}"
+        }
+        FinanceEngine.upcoming(rules, txs, today, limit = 30)
+            .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(2)) }
+            .forEach { out += "${it.rule.label} : ${Money.format(it.rule.amountCents)} le ${it.date.dayOfMonth}/${it.date.monthValue}" }
+        val f = FinanceEngine.forecast(txs, rules, month)
+        val available = FinanceEngine.availableBalance(wallets, txs)
+        if (f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
+            out += "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer ce mois (${Money.format(f.pendingExpenseCents)})"
+        }
+        links.filter { it.validUntilMillis - nowMillis < 7L * 86_400_000 }.map { it.bankName }.distinct()
+            .forEach { out += "Accès bancaire $it à renouveler" }
+        return out
+    }
+}

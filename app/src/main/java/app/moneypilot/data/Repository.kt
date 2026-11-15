@@ -356,6 +356,60 @@ class Repository(private val db: AppDatabase) {
         coded.size to n
     }
 
+    /**
+     * Défait un virement reconnu à tort : les opérations importées redeviennent dépense / revenu
+     * (et ne seront plus jamais ré-appariées), la jambe créée par l'app est supprimée.
+     */
+    suspend fun splitTransfer(groupId: String) = db.withTransaction {
+        val cat = categorizer()
+        val now = System.currentTimeMillis()
+        db.transactions().getByTransferGroup(groupId).forEach { t ->
+            if (t.importSource == null) db.transactions().hardDelete(listOf(t.id))
+            else {
+                val expense = t.amountCents < 0
+                db.transactions().update(t.copy(
+                    kind = if (expense) TxKind.EXPENSE else TxKind.INCOME, transferGroupId = null,
+                    categoryId = cat.guess(t.label, expense),
+                    note = (t.note + " " + app.moneypilot.domain.TransferDetector.NO_TRANSFER_MARK).trim(), updatedAt = now,
+                ))
+            }
+        }
+    }
+
+    /**
+     * Rattache les opérations importées à leur échéance (même marchand, montant à ±20 %, une par mois) :
+     * l'échéance passe « réglée » toute seule et le prévisionnel ne la compte pas deux fois.
+     */
+    suspend fun linkRulesToTransactions(): Int = db.withTransaction {
+        val rules = db.rules().getAll().filter { it.active }
+        if (rules.isEmpty()) return@withTransaction 0
+        val from = LocalDate.now().minusMonths(2).withDayOfMonth(1).toEpochDay()
+        val all = db.transactions().getAll().filter { it.deletedAt == null }
+        var n = 0
+        rules.forEach { r ->
+            val key = Text.merchantKey(r.label)
+            if (key.length < 3) return@forEach
+            val linked = all.filter { it.recurringRuleId == r.id }.map { java.time.YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.toMutableSet()
+            all.filter {
+                it.recurringRuleId == null && it.kind == r.kind && it.dateEpochDay >= from && Text.merchantKey(it.label) == key &&
+                    kotlin.math.abs(kotlin.math.abs(it.amountCents) - r.amountCents) <= r.amountCents * 20 / 100
+            }.sortedBy { it.dateEpochDay }.forEach { t ->
+                val m = java.time.YearMonth.from(LocalDate.ofEpochDay(t.dateEpochDay))
+                if (linked.add(m)) { db.transactions().update(t.copy(recurringRuleId = r.id)); n++ }
+            }
+        }
+        n
+    }
+
+    class Snapshot(
+        val wallets: List<WalletEntity>, val categories: List<CategoryEntity>, val transactions: List<TransactionEntity>,
+        val budgets: List<BudgetEntity>, val rules: List<RecurringRuleEntity>, val links: List<BankLinkEntity>,
+    )
+
+    /** Lecture ponctuelle de tout l'état (pour les contrôles en arrière-plan). */
+    suspend fun snapshot() = Snapshot(db.wallets().getAll(), db.categories().getAll(), db.transactions().getAll().filter { it.deletedAt == null },
+        db.budgets().getAll(), db.rules().getAll(), db.bankLinks().getAll())
+
     // ---------- Objectifs ----------
 
     suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)
@@ -475,7 +529,7 @@ class Repository(private val db: AppDatabase) {
 
     // ---------- Sauvegarde ----------
 
-    suspend fun exportBackup(password: CharArray, appVersion: String): ByteArray = withContext(Dispatchers.Default) {
+    suspend fun exportBackup(password: CharArray, appVersion: String, settings: Map<String, String> = emptyMap()): ByteArray = withContext(Dispatchers.Default) {
         val content = db.withTransaction {
             BackupContent(
                 db.wallets().getAll(), db.categories().getAll(), db.transactions().getAll(),
@@ -484,7 +538,7 @@ class Repository(private val db: AppDatabase) {
             )
         }
         val json = BackupFile.json.encodeToString(BackupFile.serializer(),
-            BackupMapper.toFile(content, appVersion, System.currentTimeMillis()))
+            BackupMapper.toFile(content.copy(settings = settings), appVersion, System.currentTimeMillis()))
         BackupCrypto.encrypt(json.toByteArray(Charsets.UTF_8), password)
     }
 

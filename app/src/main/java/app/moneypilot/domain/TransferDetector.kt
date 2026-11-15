@@ -17,6 +17,9 @@ import kotlin.math.abs
  * - aucune des deux n'est déjà un virement, liée à une échéance, ou à la corbeille.
  */
 object TransferDetector {
+    /** Posé dans la note d'une opération que l'utilisateur a explicitement sortie d'un virement : plus jamais ré-appariée. */
+    const val NO_TRANSFER_MARK = "#pas-virement"
+
 
     data class Pair(val debitId: Long, val creditId: Long)
 
@@ -43,7 +46,7 @@ object TransferDetector {
 
     fun detect(txs: List<TransactionEntity>, maxDays: Long = 3): List<Pair> {
         val eligible = txs.filter {
-            it.deletedAt == null && it.importSource != null && it.recurringRuleId == null &&
+            it.deletedAt == null && it.importSource != null && it.recurringRuleId == null && !it.note.contains(NO_TRANSFER_MARK) &&
                 (it.kind == TxKind.EXPENSE || it.kind == TxKind.INCOME)
         }
         val credits = eligible.filter { it.kind == TxKind.INCOME }.toMutableList()

@@ -30,8 +30,8 @@ android {
         applicationId = "app.moneypilot"
         minSdk = 30
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.4.4"
+        versionCode = 15
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -104,6 +104,7 @@ dependencies {
     implementation("androidx.sqlite:sqlite-ktx:2.4.0")
 
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     testImplementation("junit:junit:4.13.2")

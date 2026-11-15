@@ -31,6 +31,8 @@ data class BackupFile(
     val rules: List<BRule>,
     val goals: List<BGoal> = emptyList(),
     val categoryRules: List<BCategoryRule> = emptyList(),
+    /** Réglages utiles à la restauration (portefeuille d'épargne, ville de recherche…). */
+    val settings: Map<String, String> = emptyMap(),
 ) {
     companion object {
         /** 1 = v0.2 ; 2 = v0.3 (objectifs, règles apprises, identifiants d'import). Les deux sont lisibles. */
@@ -63,6 +65,7 @@ data class BackupContent(
     val rules: List<RecurringRuleEntity>,
     val goals: List<GoalEntity> = emptyList(),
     val categoryRules: List<CategoryRuleEntity> = emptyList(),
+    val settings: Map<String, String> = emptyMap(),
 )
 
 object BackupMapper {
@@ -84,6 +87,7 @@ object BackupMapper {
         },
         goals = c.goals.map { BGoal(it.id, it.name, it.targetCents, it.walletId, it.savedCents, it.deadlineEpochDay, it.archived) },
         categoryRules = c.categoryRules.map { BCategoryRule(it.id, it.pattern, it.categoryId, it.updatedAt) },
+        settings = c.settings,
     )
 
     /**
@@ -140,7 +144,7 @@ object BackupMapper {
         val catRules = f.categoryRules.map { CategoryRuleEntity(it.id, it.pattern, it.categoryId, it.updatedAt) }
             .filter { it.categoryId in catIds }
 
-        return BackupContent(wallets, categories, transactions, budgets, rules, goals, catRules)
+        return BackupContent(wallets, categories, transactions, budgets, rules, goals, catRules, f.settings)
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String): E? =

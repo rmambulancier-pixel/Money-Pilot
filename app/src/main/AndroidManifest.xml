@@ -7,6 +7,8 @@
          aucune donnée n'est envoyée à un service d'IA. Le trafic en clair est interdit. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Alertes : budget dépassé, échéance proche, accès bancaire à renouveler. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Reconnaissance vocale du téléphone (dictée des dépenses). -->
     <queries>

@@ -16,7 +16,8 @@ import kotlin.math.roundToLong
 object Insights {
     const val SAVINGS_CATEGORY = "Épargne et investissements"
 
-    data class Recurring(val key: String, val label: String, val categoryId: Long?, val monthlyCents: Long, val occurrences: Int) {
+    data class Recurring(val key: String, val label: String, val categoryId: Long?, val monthlyCents: Long, val occurrences: Int,
+        val walletId: Long = 0, val dayOfMonth: Int = 1) {
         val yearlyCents get() = monthlyCents * 12
     }
 
@@ -64,7 +65,7 @@ object Insights {
                 if (close * 10 < amounts.size * 6) return@mapNotNull null
                 val last = l.maxBy { it.dateEpochDay }
                 if (today.toEpochDay() - last.dateEpochDay > 45) return@mapNotNull null
-                Recurring(k, last.label, last.categoryId, median, l.size)
+                Recurring(k, last.label, last.categoryId, median, l.size, last.walletId, LocalDate.ofEpochDay(last.dateEpochDay).dayOfMonth)
             }.sortedByDescending { it.monthlyCents }
     }
 

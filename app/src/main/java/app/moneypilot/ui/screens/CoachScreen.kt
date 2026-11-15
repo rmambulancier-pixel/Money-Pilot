@@ -51,6 +51,11 @@ fun CoachScreen(vm: MainViewModel) {
     val rep = remember(wallets, cats, txs, budgets) { Insights.report(wallets, cats, txs, budgets, LocalDate.now()) }
     val h = rep.health
     val catName = remember(cats) { cats.associate { it.id to it.name } }
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    val ruleKeys = remember(rules) { rules.map { app.moneypilot.domain.Text.merchantKey(it.label) }.toSet() }
+    fun toRule(r: Insights.Recurring) = app.moneypilot.data.db.RecurringRuleEntity(
+        label = r.label.take(60), kind = app.moneypilot.domain.TxKind.EXPENSE, amountCents = r.monthlyCents, categoryId = r.categoryId,
+        walletId = r.walletId, dayOfMonth = r.dayOfMonth, startEpochDay = LocalDate.now().withDayOfMonth(1).toEpochDay())
     var monthly by rememberSaveable { mutableStateOf("") }
     var years by rememberSaveable { mutableStateOf(10) }
     var rate by rememberSaveable { mutableStateOf("3") }
@@ -102,10 +107,23 @@ fun CoachScreen(vm: MainViewModel) {
             }
             if (rep.recurring.isNotEmpty()) {
                 item { SectionTitle("Dépenses récurrentes détectées") }
+                val missing = rep.recurring.filter { it.key !in ruleKeys && it.walletId > 0 }
+                if (missing.isNotEmpty()) item {
+                    Button(onClick = { vm.run("${missing.size} échéance(s) créée(s)") { missing.forEach { saveRule(toRule(it)) }; linkRulesToTransactions() } },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Créer les ${missing.size} échéances (prévisionnel et alertes)") }
+                }
                 items(rep.recurring, key = { it.key }) { r ->
                     ListItem(
                         headlineContent = { Text(r.label) },
-                        supportingContent = { Text((r.categoryId?.let { catName[it] } ?: "Sans catégorie") + " · ${Money.format(r.yearlyCents)} par an") },
+                        supportingContent = {
+                            Column {
+                                Text((r.categoryId?.let { catName[it] } ?: "Sans catégorie") + " · ${Money.format(r.yearlyCents)} par an")
+                                if (r.key in ruleKeys) Text("Échéance suivie", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                else if (r.walletId > 0) androidx.compose.material3.TextButton(onClick = {
+                                    vm.run("Échéance créée") { saveRule(toRule(r)); linkRulesToTransactions() }
+                                }) { Text("Créer l'échéance") }
+                            }
+                        },
                         trailingContent = { Text("${Money.format(r.monthlyCents)} / mois") },
                     )
                 }

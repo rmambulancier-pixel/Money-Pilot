@@ -98,6 +98,7 @@ class MainActivity : FragmentActivity() {
     private var sharedText by mutableStateOf<String?>(null)
     /** Incrémenté à chaque retour au premier plan : déclenche la synchro bancaire si elle est due. */
     private var resumeTick by mutableStateOf(0)
+    private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -210,6 +211,12 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
             vm.cleanup()
+        }
+        LaunchedEffect(Unit) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !app.settings.notificationsAsked) {
+                app.settings.notificationsAsked = true
+                notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
         LaunchedEffect(resumeTick, locked) {
             if (!locked && app.settings.autoBankSync) vm.autoSync(bankService)

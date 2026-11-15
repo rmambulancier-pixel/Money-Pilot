@@ -8,6 +8,16 @@ import app.moneypilot.data.security.DbKeyManager
 
 class MoneyPilotApp : Application() {
 
+    override fun onCreate() {
+        super.onCreate()
+        // Contrôle périodique en arrière-plan : synchro bancaire (si activée) et alertes.
+        androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "moneypilot-check", androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            androidx.work.PeriodicWorkRequestBuilder<app.moneypilot.data.bank.CheckWorker>(8, java.util.concurrent.TimeUnit.HOURS).build(),
+        )
+    }
+
+
     /** Réglages non sensibles (aucun montant ici). */
     val settings by lazy { AppSettings(this) }
 
@@ -74,6 +84,25 @@ class AppSettings(context: Context) {
     var lookupCity: String
         get() = prefs.getString("lookup_city", "") ?: ""
         set(v) = prefs.edit().putString("lookup_city", v).apply()
+
+    var notificationsAsked: Boolean
+        get() = prefs.getBoolean("notif_asked", false)
+        set(v) = prefs.edit().putBoolean("notif_asked", v).apply()
+
+    var lastAlertSignature: String
+        get() = prefs.getString("last_alert_sig", "") ?: ""
+        set(v) = prefs.edit().putString("last_alert_sig", v).apply()
+
+    /** Réglages inclus dans la sauvegarde chiffrée. */
+    fun exportable(): Map<String, String> = mapOf(
+        "savings_wallet_id" to savingsWalletId.toString(), "lookup_city" to lookupCity, "auto_bank_sync" to autoBankSync.toString(),
+    )
+
+    fun importFrom(m: Map<String, String>) {
+        m["savings_wallet_id"]?.toLongOrNull()?.let { savingsWalletId = it }
+        m["lookup_city"]?.let { lookupCity = it }
+        m["auto_bank_sync"]?.let { autoBankSync = it == "true" }
+    }
 
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)

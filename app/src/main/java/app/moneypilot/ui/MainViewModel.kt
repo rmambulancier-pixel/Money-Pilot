@@ -160,42 +160,16 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (!bank.isConfigured || syncing.value) return
         viewModelScope.launch {
             syncing.value = true
-            var added = 0
-            val reviews = mutableListOf<ImportSession>()
-            val now = System.currentTimeMillis()
             try {
-                for (l in repo.bankLinksNow()) {
-                    if (l.validUntilMillis < now) continue
-                    if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < 6 * 3_600_000L) continue
-                    try {
-                        val f = bank.fetch(l)
-                        val plan = repo.planImport(l.walletId, f.lines, "BANK")
-                        val fresh = plan.filter { it.status == ImportPlanner.Status.NEW }.map { it.line.externalId }.toSet()
-                        // On n'importe que les nouveautés ; les doublons probables NE sont PAS rapprochés ici.
-                        val auto = plan.filter { it.status != ImportPlanner.Status.POSSIBLE_DUPLICATE }
-                        added += repo.applyImport(l.walletId, auto, fresh, "BANK").inserted
-                        repo.applyMccCodes(l.walletId, f.lines)
-                        repo.saveBankLink(l.copy(lastSyncMillis = now, lastBankBalanceCents = f.bankBalanceCents ?: l.lastBankBalanceCents))
-                        val dups = plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE }
-                        if (dups.isNotEmpty()) reviews += ImportSession("À vérifier : ${l.bankName}", l.walletId, "BANK", dups, l.id, f.bankBalanceCents)
-                    } catch (e: Exception) {
-                        toast("${l.bankName} : ${e.message ?: "synchronisation impossible"}")
-                    }
-                }
-                repo.trashZeroAmount()
-                val dups = repo.trashImportDuplicates()
-                if (dups > 0) toast("$dups doublon(s) d'import mis à la corbeille")
-                val sw = savingsWalletId()
-                val savings = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
-                val transfers = repo.autoDetectTransfers() + savings
-                // Solde affiché = solde de la banque (l'historique ne remonte pas à l'ouverture du compte).
-                repo.bankLinksNow().forEach { l -> l.lastBankBalanceCents?.let { repo.alignWalletOnBank(l.walletId, it) } }
-                pendingReviews.value = reviews
-                if (added > 0 || transfers > 0) {
-                    toast(buildString {
-                        if (added > 0) append("$added nouvelle(s) opération(s) bancaire(s)")
-                        if (transfers > 0) { if (isNotEmpty()) append(", "); append("$transfers virement(s) entre vos comptes reconnu(s)") }
-                    })
+                val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force)
+                r.errors.forEach { toast(it) }
+                pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
+                if (r.duplicates > 0) toast("${r.duplicates} doublon(s) d'import mis à la corbeille")
+                if (r.added > 0 || r.transfers > 0) {
+                    toast(listOfNotNull(
+                        if (r.added > 0) "${r.added} nouvelle(s) opération(s) bancaire(s)" else null,
+                        if (r.transfers > 0) "${r.transfers} virement(s) entre vos comptes reconnu(s)" else null,
+                    ).joinToString(", "))
                 } else if (force) toast("Comptes à jour")
             } finally {
                 syncing.value = false
@@ -213,6 +187,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
             val t = repo.autoDetectTransfers()
+            repo.linkRulesToTransactions()
             when {
                 d > 0 || s > 0 || t > 0 -> toast(listOfNotNull(
                     if (t > 0) "$t virement(s) entre tes comptes reconnu(s)" else null,

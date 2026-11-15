@@ -26,7 +26,7 @@ object SavingsMoves {
     /** Opérations importées, pas encore converties, qui ressemblent à un mouvement d'épargne. */
     fun candidates(txs: List<TransactionEntity>, excludeWalletId: Long? = null): List<TransactionEntity> =
         txs.filter {
-            it.deletedAt == null && it.kind != TxKind.TRANSFER && it.walletId != excludeWalletId && matches(it.label)
+            it.deletedAt == null && it.kind != TxKind.TRANSFER && it.walletId != excludeWalletId && !it.note.contains(TransferDetector.NO_TRANSFER_MARK) && matches(it.label)
         }
 }
 
