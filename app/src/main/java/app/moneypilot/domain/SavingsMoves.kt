@@ -13,10 +13,13 @@ object SavingsMoves {
         "TO SAVINGS", "FROM SAVINGS", "TO SAVINGS ACCOUNT", "FROM SAVINGS ACCOUNT",
         "TO COFFRE", "FROM COFFRE", "VERS COFFRE", "DEPUIS COFFRE", "TO VAULT", "FROM VAULT",
         "TO POCKET", "FROM POCKET", "INSTANT ACCESS SAVINGS",
+        // Relevés Revolut en français : « À EUR Compte d'épargne », « À partir de EUR Compte d'épargne »
+        "A EUR COMPTE D EPARGNE", "A PARTIR DE EUR COMPTE D EPARGNE", "DE EUR COMPTE D EPARGNE",
     )
 
     fun matches(label: String): Boolean {
         val f = " ${Text.fold(label)} "
+        if (f.contains(" INTERETS ")) return false
         return PATTERNS.any { f.contains(" $it") }
     }
 

@@ -137,7 +137,7 @@ fun StatsScreen(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(Money.format(totals.expenseCents), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.padding(6.dp))
-                    change?.let {
+                    change?.takeIf { it in -100..999 }?.let {
                         Pill(if (it >= 0) "+$it % vs $prevLabel" else "$it % vs $prevLabel", if (it > 0) expenseColor() else incomeColor())
                     }
                 }
@@ -192,13 +192,14 @@ fun StatsScreen(vm: MainViewModel) {
             itemsIndexed(lines, key = { _, l -> "l${l.categoryId}" }) { i, l ->
                 val pct = if (totals.expenseCents > 0) (l.cents * 100 / totals.expenseCents) else 0
                 ListItem(
+                    modifier = if (l.categoryId == null) Modifier.clickable { vm.push(Route.Categorize) } else Modifier,
                     leadingContent = { Box(Modifier.size(12.dp).background(CategoryPalette[i % CategoryPalette.size], CircleShape)) },
                     headlineContent = { Text((l.categoryId?.let { catName[it] } ?: "Sans catégorie") + "  $pct %") },
-                    supportingContent = { Text("${l.count} opération${if (l.count > 1) "s" else ""}") },
+                    supportingContent = { Text("${l.count} opération${if (l.count > 1) "s" else ""}" + if (l.categoryId == null) " · appuyer pour classer" else "") },
                     trailingContent = {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(Money.format(l.cents), style = MaterialTheme.typography.titleSmall)
-                            l.changePct?.let { c ->
+                            l.changePct?.takeIf { it in -100..999 }?.let { c ->
                                 Text(if (c >= 0) "+$c %" else "$c %", style = MaterialTheme.typography.labelSmall,
                                     color = if (c > 0) expenseColor() else incomeColor())
                             }

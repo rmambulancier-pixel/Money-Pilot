@@ -91,9 +91,48 @@ class Repository(private val db: AppDatabase) {
         val existing = db.categoryRules().byPattern(key)
         if (existing?.categoryId == categoryId) return
         db.categoryRules().upsert(CategoryRuleEntity(id = existing?.id ?: 0, pattern = key, categoryId = categoryId))
+        categorizeMerchant(key, categoryId)
     }
 
     suspend fun deleteCategoryRule(id: Long) = db.categoryRules().delete(id)
+
+    /** Catégories ajoutées après la création de la base (versions récentes). */
+    suspend fun ensureDefaultCategories() {
+        val existing = db.categories().getAll().map { it.name to it.kind }.toSet()
+        listOf(
+            CategoryEntity(name = "Frais bancaires", kind = app.moneypilot.domain.CategoryKind.EXPENSE, essential = true),
+            CategoryEntity(name = "Virements envoyés", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Virements reçus", kind = app.moneypilot.domain.CategoryKind.INCOME),
+        ).filter { (it.name to it.kind) !in existing }.forEach { db.categories().insert(it) }
+    }
+
+    /** Applique une catégorie à toutes les opérations sans catégorie du même marchand, et retient la règle. */
+    suspend fun categorizeMerchant(merchantKey: String, categoryId: Long): Int = db.withTransaction {
+        val cat = db.categories().getAll().firstOrNull { it.id == categoryId } ?: return@withTransaction 0
+        val expense = cat.kind == app.moneypilot.domain.CategoryKind.EXPENSE
+        val targets = db.transactions().getAll().filter {
+            it.deletedAt == null && it.categoryId == null && it.kind == (if (expense) TxKind.EXPENSE else TxKind.INCOME) &&
+                Text.merchantKey(it.label) == merchantKey
+        }
+        val now = System.currentTimeMillis()
+        targets.forEach { db.transactions().update(it.copy(categoryId = categoryId, updatedAt = now)) }
+        if (merchantKey.length >= 3) {
+            val existing = db.categoryRules().byPattern(merchantKey)
+            db.categoryRules().upsert(CategoryRuleEntity(id = existing?.id ?: 0, pattern = merchantKey, categoryId = categoryId))
+        }
+        targets.size
+    }
+
+    /** Recatégorise les opérations sans catégorie avec les règles et mots-clés actuels. */
+    suspend fun recategorizeUncategorized(): Int = db.withTransaction {
+        val cat = categorizer()
+        val now = System.currentTimeMillis()
+        var n = 0
+        db.transactions().getAll().filter { it.deletedAt == null && it.categoryId == null && it.kind != TxKind.TRANSFER }.forEach { t ->
+            cat.guess(t.label, t.kind == TxKind.EXPENSE)?.let { db.transactions().update(t.copy(categoryId = it, updatedAt = now)); n++ }
+        }
+        n
+    }
 
     suspend fun categorizer(): Categorizer {
         val cats = db.categories().getAll().filter { !it.archived }
@@ -102,8 +141,8 @@ class Repository(private val db: AppDatabase) {
 
     // ---------- Import (fichiers et banque) ----------
 
-    suspend fun planImport(walletId: Long, lines: List<app.moneypilot.domain.importing.ImportedLine>) =
-        ImportPlanner.plan(lines, db.transactions().getAll().filter { it.walletId == walletId })
+    suspend fun planImport(walletId: Long, lines: List<app.moneypilot.domain.importing.ImportedLine>, source: String? = null) =
+        ImportPlanner.plan(lines, db.transactions().getAll().filter { it.walletId == walletId }, source = source)
 
     data class ImportResult(val inserted: Int, val reconciled: Int, val skipped: Int)
 

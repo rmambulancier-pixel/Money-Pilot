@@ -58,6 +58,7 @@ import app.moneypilot.ui.Tab
 import app.moneypilot.data.bank.BankService
 import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.AboutScreen
+import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.BankScreen
 import app.moneypilot.ui.screens.BankWebScreen
 import app.moneypilot.ui.screens.GoalEditorScreen
@@ -268,6 +269,7 @@ class MainActivity : FragmentActivity() {
                     Route.Security -> SecurityScreen(vm, app.settings, deviceSecure(), ::applySecureFlag) { wipeAndRestart() }
                     Route.About -> AboutScreen(vm)
                     Route.Schedule -> ScheduleScreen(vm)
+                    Route.Categorize -> CategorizeScreen(vm)
                     Route.Goals -> GoalsScreen(vm)
                     is Route.GoalEditor -> GoalEditorScreen(vm, top)
                     is Route.Recap -> RecapScreen(vm, top)

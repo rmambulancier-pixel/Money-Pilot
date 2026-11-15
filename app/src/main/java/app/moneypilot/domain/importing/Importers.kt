@@ -238,7 +238,11 @@ object ImportPlanner {
      * - même montant à ±3 jours, sur une opération pas encore rapprochée → doublon probable
      *   (typiquement : saisie manuelle puis import du relevé). Décoché par défaut.
      */
-    fun plan(lines: List<ImportedLine>, existing: List<TransactionEntity>, toleranceDays: Long = 3): List<PlannedLine> {
+    fun plan(lines: List<ImportedLine>, existing: List<TransactionEntity>, toleranceDays: Long = 3, source: String? = null): List<PlannedLine> {
+        // Opérations déjà importées par une AUTRE source (ex. synchro bancaire puis relevé CSV) :
+        // même montant à 2 jours près, appariées une à une, considérées comme déjà présentes.
+        val otherSource = existing.filter { it.deletedAt == null && it.importSource != null && source != null && it.importSource != source }
+            .toMutableList()
         val ids = existing.mapNotNull { it.externalId }.toSet()
         val candidates = existing.filter { it.deletedAt == null && it.externalId == null }.toMutableList()
         // Même opération déjà importée sous une autre référence (reconnexion bancaire) :
@@ -248,8 +252,10 @@ object ImportPlanner {
             .eachCount().toMutableMap()
         return lines.distinctBy { it.externalId }.sortedBy { it.date }.map { l ->
             val key = Triple(l.date.toEpochDay(), l.amountCents, app.moneypilot.domain.Text.fold(l.label))
+            val cross = otherSource.firstOrNull { t -> t.amountCents == l.amountCents && abs(t.dateEpochDay - l.date.toEpochDay()) <= 2 }
             when {
                 l.externalId in ids -> PlannedLine(l, Status.ALREADY_IMPORTED)
+                cross != null -> { otherSource.remove(cross); PlannedLine(l, Status.ALREADY_IMPORTED, cross.id) }
                 (sameContent[key] ?: 0) > 0 -> {
                     sameContent[key] = sameContent[key]!! - 1
                     PlannedLine(l, Status.ALREADY_IMPORTED)
@@ -265,5 +271,95 @@ object ImportPlanner {
                 }
             }
         }
+    }
+}
+
+// ======================= Relevé consolidé Revolut =======================
+
+/**
+ * « consolidated-statement » de Revolut : plusieurs comptes dans un même fichier
+ * (personnel EUR/USD/GBP, joint, épargne, investissements), chacun avec son propre tableau.
+ * Seuls les comptes courants en EUR sont lus ; l'IBAN de chaque compte est récupéré
+ * dans le récapitulatif pour proposer le bon portefeuille.
+ */
+object RevolutStatementParser {
+
+    data class Section(val name: String, val iban: String?, val lines: List<ImportedLine>)
+
+    private val MONTHS = mapOf(
+        "JANV" to 1, "FEVR" to 2, "MARS" to 3, "AVR" to 4, "MAI" to 5, "JUIN" to 6,
+        "JUIL" to 7, "AOUT" to 8, "SEPT" to 9, "OCT" to 10, "NOV" to 11, "DEC" to 12,
+    )
+
+    fun looksLikeIt(text: String) =
+        text.contains("Relevés de transactions") && text.contains("Argent entrant/sortant")
+
+    /** "6 févr. 2024" → 2024-02-06 ; accepte aussi jj/mm/aaaa. */
+    fun parseFrenchDate(s: String): LocalDate? {
+        CsvParser.parseDate(s)?.let { return it }
+        val p = app.moneypilot.domain.Text.fold(s).split(' ')
+        if (p.size < 3) return null
+        val d = p[0].toIntOrNull() ?: return null
+        val m = MONTHS[p[1].take(4).let { if (it.startsWith("MAI")) "MAI" else if (it.startsWith("MARS")) "MARS" else it }] ?: MONTHS[p[1]] ?: return null
+        val y = p[2].toIntOrNull() ?: return null
+        return runCatching { LocalDate.of(y, m, d) }.getOrNull()
+    }
+
+    fun parse(bytes: ByteArray): List<Section> {
+        val text = TextDecoding.decode(bytes)
+        val rows = text.lines().map { CsvParser.splitLine(it, ',') }
+        // 1. IBAN de chaque compte, dans les récapitulatifs du début.
+        val ibans = mutableMapOf<String, String>()
+        var current: String? = null
+        for (r in rows) {
+            val c0 = r.getOrNull(0).orEmpty()
+            if (c0.startsWith("Compte ") && c0.endsWith(")")) current = c0
+            if (c0.startsWith("Numéro de compte") && c0.contains("IBAN") && !c0.contains("LT")) {
+                val v = r.getOrNull(1).orEmpty()
+                if (current != null && v.startsWith("FR") && current !in ibans) ibans[current] = v
+            }
+            if (c0.contains("Relevés de transactions")) break
+        }
+        // 2. Tableaux d'opérations des comptes courants.
+        val start = rows.indexOfFirst { it.getOrNull(0).orEmpty().contains("Comptes courants Relevés de transactions") }
+        if (start < 0) throw ImportException("Relevé Revolut sans section « Relevés de transactions ».")
+        val out = mutableListOf<Section>()
+        var name: String? = null
+        var i = start + 1
+        while (i < rows.size) {
+            val r = rows[i]
+            val c0 = r.getOrNull(0).orEmpty()
+            if (c0.contains("Récapitulatifs") || c0.contains("Transaction Statements") || c0.contains("Relevés de transaction") && i > start + 1 && c0.startsWith("Comptes ")) break
+            if (c0.startsWith("Compte ") && c0.endsWith(")")) { name = c0; i++; continue }
+            if (c0 == "Date" && r.getOrNull(1) == "Description" && name != null) {
+                val eur = name.contains("(EUR)")
+                val amountCol = r.indexOfFirst { it.startsWith("Argent entrant") }
+                val lines = mutableListOf<ImportedLine>()
+                val seen = HashMap<String, Int>()
+                i++
+                while (i < rows.size) {
+                    val row = rows[i]
+                    val d = row.getOrNull(0).orEmpty()
+                    if (d.isBlank() || d.startsWith("Compte ") || d.startsWith("---")) break
+                    val date = parseFrenchDate(d)
+                    val amount = row.getOrNull(amountCol)?.let { parseSignedAmount(it) }
+                    if (eur && date != null && amount != null && amount != 0L) {
+                        // Dans ce relevé, la colonne « Argent entrant/sortant » inclut déjà les frais
+                        // (vérifié : solde d'ouverture + somme des lignes = solde de clôture).
+                        val net = amount
+                        val label = row.getOrNull(1).orEmpty().replace("&#39;", "'").trim().ifBlank { "Opération" }
+                        val base = "$date|$net|${app.moneypilot.domain.Text.fold(label)}"
+                        val n = (seen[base] ?: 0) + 1; seen[base] = n
+                        lines += ImportedLine("rvl:" + sha1("$name|$base#$n"), date, net, label)
+                    }
+                    i++
+                }
+                if (eur && lines.isNotEmpty()) out += Section(name, ibans[name], lines)
+                continue
+            }
+            i++
+        }
+        if (out.isEmpty()) throw ImportException("Aucune opération en euros trouvée dans le relevé Revolut.")
+        return out
     }
 }

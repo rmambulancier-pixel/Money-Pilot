@@ -102,6 +102,7 @@ fun MoreScreen(vm: MainViewModel) {
         item { SectionTitle("Données") }
         item { MoreItem("Portefeuilles", "Comptes, espèces, épargne", Icons.Filled.AccountBox) { vm.push(Route.Wallets) } }
         item { MoreItem("Catégories", "Besoins ou envies, règles apprises", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) } }
+        item { MoreItem("À catégoriser", "Classer les opérations par marchand", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categorize) } }
         item { MoreItem("Corbeille", "Restaurer une opération supprimée", Icons.Filled.Delete) { vm.push(Route.Trash) } }
         item { SectionTitle("Protection") }
         item { MoreItem("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) } }

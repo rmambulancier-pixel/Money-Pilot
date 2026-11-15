@@ -134,4 +134,45 @@ Paiement par carte,Actuel,2025-06-01 10:00:00,2025-06-02 10:00:00,Leclerc,"-45,9
         assertEquals(LocalDate.of(2025, 6, 2), l[0].date)
         assertEquals(-4590L, l[0].amountCents)
     }
+
+    @Test fun releve_consolide_revolut() {
+        val csv = """
+"Comptes courants Récapitulatifs",,,
+"Compte personnel (EUR)",,,
+"Numéro de compte (FR IBAN)","FR7628233000018084175907538","Date d'ouverture","25 févr. 2017"
+"Compte joint (EUR)",,,
+"Numéro de compte (IBAN)","FR7628233000011511096510510","Date d'ouverture","1 déc. 2025"
+"Comptes courants Relevés de transactions",,,
+"Compte personnel (EUR)",,,
+"Relevé des transactions",,,
+Date,Description,Catégorie,"Argent entrant/sortant",Solde,"Impôt retenu","Autres taxes",Frais
+"6 févr. 2024","Recharge via *3007",Rechargez,"122,55€","124,82€","0,00€","0,00€","0,00€"
+"6 août 2026","Frais d'abonnement Metal",Commerçant,"-18,99€","206,54€","0,00€","0,00€","18,99€"
+"6 août 2026","À EUR Compte d&#39;épargne",Autres,"-1 000,00€","100,00€","0,00€","0,00€","0,00€"
+Total,,,"-896,44€",,,,
+,,,
+"Compte personnel (USD)",,,
+Date,Description,Catégorie,"Argent entrant/sortant",Solde
+"1 mars 2025","Shop",Commerçant,"-5,00$","0,00$"
+,,,
+"Compte joint (EUR)",,,
+Date,Description,Catégorie,"Argent entrant/sortant",Solde,"Impôt retenu","Autres taxes",Frais
+"5 janv. 2026","Paiement envoyé par MME X",Rechargez,"687,00€","687,00€","0,00€","0,00€","0,00€"
+"Comptes épargne Transaction Statements",,,
+"""
+        val secs = app.moneypilot.domain.importing.RevolutStatementParser.parse(csv.toByteArray())
+        assertEquals(2, secs.size)
+        assertEquals("FR7628233000018084175907538", secs[0].iban)
+        assertEquals(listOf(12255L, -1899L, -100000L), secs[0].lines.map { it.amountCents }) // frais déjà inclus
+        assertEquals(LocalDate.of(2026, 8, 6), secs[0].lines[1].date)
+        assertEquals("À EUR Compte d'épargne", secs[0].lines[2].label)
+        assertEquals(68700L, secs[1].lines.single().amountCents)
+        assert(app.moneypilot.domain.SavingsMoves.matches(secs[0].lines[2].label))
+    }
+
+    @Test fun meme_operation_par_banque_puis_par_fichier() {
+        val existing = listOf(TransactionEntity(1, 1, -2199, TxKind.EXPENSE, null, "Google*google*one 01m", "", LocalDate.of(2026, 11, 14).toEpochDay(), externalId = "eb:X", importSource = "BANK"))
+        val lines = listOf(app.moneypilot.domain.importing.ImportedLine("rvl:1", LocalDate.of(2026, 11, 13), -2199, "Google One"))
+        assertEquals(ImportPlanner.Status.ALREADY_IMPORTED, ImportPlanner.plan(lines, existing, source = "CSV").single().status)
+    }
 }

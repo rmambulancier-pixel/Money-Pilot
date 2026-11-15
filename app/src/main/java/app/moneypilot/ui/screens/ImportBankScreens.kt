@@ -89,6 +89,8 @@ fun ImportScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var walletId by rememberSaveable { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var sections by remember { mutableStateOf<List<app.moneypilot.domain.importing.RevolutStatementParser.Section>?>(null) }
+    val links by vm.bankLinks.collectAsStateWithLifecycle()
     val active = wallets.filter { !it.archived }
     androidx.compose.runtime.LaunchedEffect(active) { if (walletId == null) walletId = active.firstOrNull()?.id }
 
@@ -99,12 +101,17 @@ fun ImportScreen(vm: MainViewModel) {
         scope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                val headText = TextDecoding.decode(bytes)
+                if (app.moneypilot.domain.importing.RevolutStatementParser.looksLikeIt(headText)) {
+                    sections = withContext(Dispatchers.Default) { app.moneypilot.domain.importing.RevolutStatementParser.parse(bytes) }
+                    return@launch
+                }
                 val lines = withContext(Dispatchers.Default) {
                     val head = TextDecoding.decode(bytes.copyOfRange(0, minOf(bytes.size, 2000)))
                     if (OfxParser.looksLikeOfx(head)) OfxParser.parse(bytes) else CsvParser.parse(bytes)
                 }
                 val source = if (lines.firstOrNull()?.externalId?.startsWith("ofx") == true) "OFX" else "CSV"
-                val plan = vm.repo.planImport(wid, lines)
+                val plan = vm.repo.planImport(wid, lines, source)
                 vm.importSession.value = ImportSession("Import ${source}", wid, source, plan)
                 vm.push(Route.ImportPreview)
             } catch (e: Exception) {
@@ -113,10 +120,12 @@ fun ImportScreen(vm: MainViewModel) {
         }
     }
 
+    sections?.let { secs -> SectionMappingDialog(secs, wallets, links, vm) { sections = null } }
     Scaffold(topBar = { BackTopBar("Importer un relevé", vm::pop) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Depuis l'espace client de votre banque (site ou application), exportez vos opérations au format OFX (recommandé) ou CSV, puis choisissez le fichier ici.")
+            Text("Depuis l'espace client de votre banque (site ou application), exportez vos opérations au format OFX ou CSV, puis choisissez le fichier ici. " +
+                "Le relevé consolidé de Revolut (plusieurs comptes dans un même fichier) est reconnu : chaque compte est associé à son portefeuille.")
             Text("Tout se passe sur le téléphone : aucune connexion n'est utilisée pour l'import de fichier.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Dropdown("Portefeuille de destination", active, active.firstOrNull { it.id == walletId }, { it.name }, { walletId = it.id }, Modifier.fillMaxWidth())
@@ -134,6 +143,65 @@ fun ImportScreen(vm: MainViewModel) {
             }
         }
     }
+}
+
+/** Relevé multi-comptes : chaque compte du fichier est associé à un portefeuille (ou ignoré). */
+@Composable
+private fun SectionMappingDialog(
+    sections: List<app.moneypilot.domain.importing.RevolutStatementParser.Section>,
+    wallets: List<WalletEntity>,
+    links: List<BankLinkEntity>,
+    vm: MainViewModel,
+    onDone: () -> Unit,
+) {
+    data class Choice(val id: Long?, val label: String)
+    val choices = listOf(Choice(-1, "Ignorer ce compte"), Choice(null, "Créer un nouveau portefeuille")) +
+        wallets.filter { !it.archived }.map { Choice(it.id, it.name) }
+    fun guess(sec: app.moneypilot.domain.importing.RevolutStatementParser.Section): Long? =
+        sec.iban?.let { iban -> links.firstOrNull { it.ibanMasked == EnableBankingClient.maskIban(iban) }?.walletId } ?: -1L
+    var mapping by remember { mutableStateOf(sections.associate { it.name to guess(it) }) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Relevé Revolut : ${sections.size} compte(s)") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                sections.forEach { sec ->
+                    val first = sec.lines.minOf { it.date }; val last = sec.lines.maxOf { it.date }
+                    Text("${sec.name} · ${EnableBankingClient.maskIban(sec.iban)}", style = MaterialTheme.typography.titleSmall)
+                    Text("${sec.lines.size} opérations du ${first.frShort()} ${first.year} au ${last.frShort()} ${last.year}", style = MaterialTheme.typography.bodySmall)
+                    Dropdown("Portefeuille", choices, choices.firstOrNull { it.id == mapping[sec.name] }, { it.label },
+                        { c -> mapping = mapping + (sec.name to c.id) }, Modifier.fillMaxWidth())
+                }
+                Text("Les opérations déjà reçues par la synchronisation bancaire sont reconnues (même montant à 2 jours près) et ne seront pas dupliquées.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        val sessions = mutableListOf<ImportSession>()
+                        for (sec in sections) {
+                            val choice = mapping[sec.name]
+                            if (choice == -1L) continue
+                            val wid = choice ?: vm.repo.saveWallet(WalletEntity(
+                                name = app.moneypilot.domain.WalletMerge.friendlyName("Revolut", if (sec.name.contains("joint", true)) "joint" else null),
+                                type = WalletType.COURANT, initialBalanceCents = 0))
+                            sessions += ImportSession("Revolut : ${sec.name}", wid, "CSV", vm.repo.planImport(wid, sec.lines, "CSV"))
+                        }
+                        onDone()
+                        if (sessions.isNotEmpty()) {
+                            vm.pendingReviews.value = vm.pendingReviews.value + sessions.drop(1)
+                            vm.importSession.value = sessions.first()
+                            vm.push(Route.ImportPreview)
+                        }
+                    } catch (e: Exception) { vm.toast(e.message ?: "Erreur") }
+                }
+            }) { Text("Continuer") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Annuler") } },
+    )
 }
 
 @Composable
@@ -202,7 +270,7 @@ fun ImportPreviewScreen(vm: MainViewModel) {
             Button(
                 enabled = selected.isNotEmpty() || dupCount > 0,
                 onClick = {
-                    vm.run(then = { vm.importSession.value = null; vm.pop() }) {
+                    vm.run(then = { vm.nextReviewOrPop() }) {
                         val res = applyImport(s.walletId, s.plan, selected, s.source)
                         s.bankLinkId?.let { lid ->
                             bankLinksNow().firstOrNull { it.id == lid }?.let { l ->
@@ -435,7 +503,7 @@ private fun LinkCard(
                 FilledTonalButton(enabled = enabled && !expired, onClick = {
                     launch("Synchronisation…") {
                         val f = bank.fetch(l)
-                        val plan = vm.repo.planImport(l.walletId, f.lines)
+                        val plan = vm.repo.planImport(l.walletId, f.lines, "BANK")
                         vm.importSession.value = ImportSession("Synchro ${l.bankName}", l.walletId, "BANK", plan, l.id, f.bankBalanceCents)
                         vm.push(Route.ImportPreview)
                     }

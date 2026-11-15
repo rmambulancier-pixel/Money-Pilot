@@ -45,6 +45,7 @@ sealed interface Route {
     data class GoalEditor(val goalId: Long? = null) : Route
     data class Recap(val month: YearMonth) : Route
     data object Schedule : Route
+    data object Categorize : Route
     data object Goals : Route
     data object Wallets : Route
     data object Categories : Route
@@ -167,7 +168,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                     if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < 6 * 3_600_000L) continue
                     try {
                         val f = bank.fetch(l)
-                        val plan = repo.planImport(l.walletId, f.lines)
+                        val plan = repo.planImport(l.walletId, f.lines, "BANK")
                         val fresh = plan.filter { it.status == ImportPlanner.Status.NEW }.map { it.line.externalId }.toSet()
                         // On n'importe que les nouveautés ; les doublons probables NE sont PAS rapprochés ici.
                         val auto = plan.filter { it.status != ImportPlanner.Status.POSSIBLE_DUPLICATE }
@@ -202,6 +203,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     /** Nettoyage manuel ou au démarrage : doublons d'import puis mouvements d'épargne. */
     fun cleanup(showNothing: Boolean = false) {
         viewModelScope.launch {
+            repo.ensureDefaultCategories()
+            repo.recategorizeUncategorized()
             val d = repo.trashImportDuplicates()
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
@@ -219,6 +222,18 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val p = mergeWallets(keep.id, remove.id)
         bankLinksNow().filter { it.walletId == keep.id }.forEach { l -> l.lastBankBalanceCents?.let { alignWalletOnBank(keep.id, it) } }
         toast("« ${remove.name} » fusionné dans « ${keep.name} » : ${p.dropIds.size} doublon(s) supprimé(s), ${p.moveIds.size} opération(s) déplacée(s)")
+    }
+
+    /** Après validation d'un aperçu : enchaîne sur le compte suivant d'un relevé multi-comptes, sinon ferme. */
+    fun nextReviewOrPop() {
+        val next = pendingReviews.value.firstOrNull { it.source != "BANK" }
+        if (next != null) {
+            pendingReviews.value = pendingReviews.value - next
+            importSession.value = next
+        } else {
+            importSession.value = null
+            pop()
+        }
     }
 
     fun openReview(session: ImportSession) {

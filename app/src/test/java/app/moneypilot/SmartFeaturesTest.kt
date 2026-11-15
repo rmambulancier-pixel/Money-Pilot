@@ -224,4 +224,13 @@ class SmartFeaturesTest {
         assertEquals(30L, r.days)
         assertTrue(LocalDate.of(2026, 11, 30) in r)
     }
+
+    @Test fun categorisation_revolut() {
+        val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L, "Frais bancaires" to 22L, "Alimentation" to 1L), emptyList())
+        assertEquals(20L, c.guess("To Sergine Weidmann", expense = true))
+        assertEquals(20L, c.guess("Virement à : ENOLA PONTHIEUX", expense = true))
+        assertEquals(21L, c.guess("Paiement envoyé par GERALD DIRGALA", expense = false))
+        assertEquals(22L, c.guess("Frais d'abonnement Metal", expense = true))
+        assertEquals(1L, c.guess("E.Leclerc", expense = true))
+    }
 }

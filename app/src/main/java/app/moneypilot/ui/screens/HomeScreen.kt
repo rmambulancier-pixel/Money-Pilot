@@ -235,6 +235,13 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 }
             }
         }
+        val uncategorized = txs.count { it.deletedAt == null && it.categoryId == null && it.kind != TxKind.TRANSFER }
+        if (uncategorized >= 10 && merges.isEmpty()) item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.push(Route.Categorize) }) {
+                Text("$uncategorized opérations sans catégorie. Appuie pour les classer par marchand, en quelques gestes.",
+                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         val savingsCandidates = app.moneypilot.domain.SavingsMoves.candidates(txs)
         val savingsConfigured = settings.savingsWalletId > 0 && wallets.any { it.id == settings.savingsWalletId }
         if (savingsCandidates.isNotEmpty() && !savingsConfigured && merges.isEmpty()) {
