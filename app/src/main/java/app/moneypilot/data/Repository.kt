@@ -188,6 +188,32 @@ class Repository(private val db: AppDatabase) {
         return pairs.size
     }
 
+    /** Met à la corbeille (réversible) les doublons créés par deux imports d'une même opération. */
+    suspend fun trashImportDuplicates(): Int = db.withTransaction {
+        val extras = app.moneypilot.domain.DuplicateFinder.extras(db.transactions().getAll())
+        if (extras.isNotEmpty()) db.transactions().softDelete(extras.map { it.id }, System.currentTimeMillis())
+        extras.size
+    }
+
+    /** Transforme les mouvements « vers/depuis compte d'épargne » en virements vers [savingsWalletId]. */
+    suspend fun convertSavingsMoves(savingsWalletId: Long): Int {
+        val list = app.moneypilot.domain.SavingsMoves.candidates(db.transactions().getAll(), excludeWalletId = savingsWalletId)
+        list.forEach { convertToTransfer(it.id, savingsWalletId) }
+        return list.size
+    }
+
+    /**
+     * Crée le portefeuille d'épargne, y convertit les mouvements, puis règle son solde de départ
+     * pour que le solde affiché corresponde à [currentBalanceCents] (solde réel indiqué par l'utilisateur).
+     */
+    suspend fun setupSavingsWallet(name: String, currentBalanceCents: Long): Pair<Long, Int> {
+        val id = saveWallet(WalletEntity(name = name, type = app.moneypilot.domain.WalletType.EPARGNE, initialBalanceCents = 0))
+        val n = convertSavingsMoves(id)
+        val legs = db.transactions().activeForWallet(id).sumOf { it.amountCents }
+        db.wallets().getAll().firstOrNull { it.id == id }?.let { db.wallets().update(it.copy(initialBalanceCents = currentBalanceCents - legs)) }
+        return id to n
+    }
+
     // ---------- Objectifs ----------
 
     suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)

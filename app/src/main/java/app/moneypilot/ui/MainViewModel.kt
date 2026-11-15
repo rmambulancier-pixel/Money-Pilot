@@ -151,6 +151,9 @@ class MainViewModel(val repo: Repository) : ViewModel() {
      * attendent une vérification ; les virements entre vos comptes sont reconnus.
      * Respecte la limite de ~4 lectures par jour imposée par beaucoup de banques.
      */
+    /** Portefeuille d'épargne configuré (0 = aucun), fourni par l'activité. */
+    var savingsWalletId: () -> Long = { 0L }
+
     fun autoSync(bank: app.moneypilot.data.bank.BankService, force: Boolean = false) {
         if (!bank.isConfigured || syncing.value) return
         viewModelScope.launch {
@@ -176,7 +179,11 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                         toast("${l.bankName} : ${e.message ?: "synchronisation impossible"}")
                     }
                 }
-                val transfers = repo.autoDetectTransfers()
+                val dups = repo.trashImportDuplicates()
+                if (dups > 0) toast("$dups doublon(s) d'import mis à la corbeille")
+                val sw = savingsWalletId()
+                val savings = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
+                val transfers = repo.autoDetectTransfers() + savings
                 pendingReviews.value = reviews
                 if (added > 0 || transfers > 0) {
                     toast(buildString {
@@ -186,6 +193,22 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 } else if (force) toast("Comptes à jour")
             } finally {
                 syncing.value = false
+            }
+        }
+    }
+
+    /** Nettoyage manuel ou au démarrage : doublons d'import puis mouvements d'épargne. */
+    fun cleanup(showNothing: Boolean = false) {
+        viewModelScope.launch {
+            val d = repo.trashImportDuplicates()
+            val sw = savingsWalletId()
+            val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
+            when {
+                d > 0 || s > 0 -> toast(listOfNotNull(
+                    if (d > 0) "$d doublon(s) mis à la corbeille" else null,
+                    if (s > 0) "$s mouvement(s) d'épargne convertis en virements" else null,
+                ).joinToString(", "))
+                showNothing -> toast("Aucun doublon trouvé")
             }
         }
     }

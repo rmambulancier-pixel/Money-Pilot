@@ -314,6 +314,7 @@ fun TrashScreen(vm: MainViewModel) {
 
     Scaffold(topBar = {
         BackTopBar("Corbeille", vm::pop) {
+            TextButton(onClick = { vm.cleanup(showNothing = true) }) { Text("Doublons") }
             if (shown.isNotEmpty()) TextButton(onClick = { emptyAll = true }) { Text("Vider") }
         }
     }) { pad ->

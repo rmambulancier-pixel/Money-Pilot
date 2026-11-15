@@ -65,6 +65,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("auto_bank_sync", true)
         set(v) = prefs.edit().putBoolean("auto_bank_sync", v).apply()
 
+    /** Portefeuille qui reçoit les mouvements « vers/depuis compte d'épargne » (0 = non configuré). */
+    var savingsWalletId: Long
+        get() = prefs.getLong("savings_wallet_id", 0L)
+        set(v) = prefs.edit().putLong("savings_wallet_id", v).apply()
+
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)
         set(v) = prefs.edit().putLong("last_backup_at", v).apply()

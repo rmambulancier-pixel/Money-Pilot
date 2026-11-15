@@ -205,6 +205,10 @@ class MainActivity : FragmentActivity() {
         val stack by vm.stack.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+        LaunchedEffect(Unit) {
+            vm.savingsWalletId = { app.settings.savingsWalletId }
+            vm.cleanup()
+        }
         LaunchedEffect(resumeTick, locked) {
             if (!locked && app.settings.autoBankSync) vm.autoSync(bankService)
         }
@@ -247,7 +251,7 @@ class MainActivity : FragmentActivity() {
             Surface(Modifier.fillMaxSize().padding(pad)) {
                 when (top) {
                     null -> when (tab) {
-                        Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt, bankService.isConfigured) { vm.autoSync(bankService, force = true) }
+                        Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt, bankService.isConfigured, app.settings) { vm.autoSync(bankService, force = true) }
                         Tab.OPERATIONS -> OperationsScreen(vm)
                         Tab.STATS -> StatsScreen(vm)
                         Tab.BUDGETS -> BudgetsScreen(vm)

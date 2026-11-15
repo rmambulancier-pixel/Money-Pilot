@@ -111,7 +111,7 @@ fun QuickInputBar(vm: MainViewModel) {
 }
 
 @Composable
-fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, onSyncNow: () -> Unit) {
+fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, settings: app.moneypilot.AppSettings, onSyncNow: () -> Unit) {
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
@@ -218,6 +218,12 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, o
                     Icon(MpIcons.Bank, null, Modifier.size(18.dp)); Spacer(Modifier.padding(4.dp)); Text("Relier mes comptes bancaires")
                 }
             }
+        }
+
+        val savingsCandidates = app.moneypilot.domain.SavingsMoves.candidates(txs)
+        val savingsConfigured = settings.savingsWalletId > 0 && wallets.any { it.id == settings.savingsWalletId }
+        if (savingsCandidates.isNotEmpty() && !savingsConfigured) {
+            item { SavingsSetupCard(vm, settings, savingsCandidates.size) }
         }
 
         if (daysSinceBackup == null || daysSinceBackup > 14) {
@@ -380,5 +386,51 @@ private fun ago(ms: Long): String {
         min < 60 -> "$min min"
         min < 60 * 24 -> "${min / 60} h"
         else -> "${min / (60 * 24)} j"
+    }
+}
+
+/**
+ * La banque ne transmet pas le compte d'épargne : on crée un portefeuille « Épargne » dans MoneyPilot,
+ * on y convertit les mouvements « To/From Compte d'épargne » en virements, et on aligne son solde.
+ */
+@Composable
+private fun SavingsSetupCard(vm: MainViewModel, settings: app.moneypilot.AppSettings, count: Int) {
+    var open by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("Compte d'épargne") }
+    var balance by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { open = true },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("$count mouvement(s) vers ou depuis ton compte d'épargne", style = MaterialTheme.typography.titleSmall)
+            Text("Ta banque ne transmet pas ce compte : ils comptent à tort comme dépenses et revenus. Appuie pour les transformer en virements.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (open) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Suivre ton compte d'épargne") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Un portefeuille d'épargne est créé dans MoneyPilot. Les $count mouvements deviennent des virements, ainsi que les prochains, automatiquement.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                    app.moneypilot.ui.components.AmountField(balance, { balance = it }, label = "Solde actuel de ce compte (€)")
+                    Text("Le solde actuel (visible dans l'appli de ta banque) permet d'afficher le bon montant.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = name.isNotBlank() && Money.parseEurosToCents(balance.ifBlank { "0" }) != null, onClick = {
+                    val cents = Money.parseEurosToCents(balance.ifBlank { "0" }) ?: 0L
+                    open = false
+                    vm.run {
+                        val (id, n) = setupSavingsWallet(name.trim(), cents)
+                        settings.savingsWalletId = id
+                        vm.toast("$n mouvement(s) convertis en virements vers « ${name.trim()} »")
+                    }
+                }) { Text("Créer et convertir") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Plus tard") } },
+        )
     }
 }

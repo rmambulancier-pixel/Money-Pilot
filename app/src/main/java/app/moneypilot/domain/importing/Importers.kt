@@ -241,9 +241,19 @@ object ImportPlanner {
     fun plan(lines: List<ImportedLine>, existing: List<TransactionEntity>, toleranceDays: Long = 3): List<PlannedLine> {
         val ids = existing.mapNotNull { it.externalId }.toSet()
         val candidates = existing.filter { it.deletedAt == null && it.externalId == null }.toMutableList()
+        // Même opération déjà importée sous une autre référence (reconnexion bancaire) :
+        // comptage par (date, montant, libellé) pour ne pas écarter deux achats identiques réels.
+        val sameContent = existing.filter { it.externalId != null && it.deletedAt == null }
+            .groupingBy { Triple(it.dateEpochDay, it.amountCents, app.moneypilot.domain.Text.fold(it.label)) }
+            .eachCount().toMutableMap()
         return lines.distinctBy { it.externalId }.sortedBy { it.date }.map { l ->
+            val key = Triple(l.date.toEpochDay(), l.amountCents, app.moneypilot.domain.Text.fold(l.label))
             when {
                 l.externalId in ids -> PlannedLine(l, Status.ALREADY_IMPORTED)
+                (sameContent[key] ?: 0) > 0 -> {
+                    sameContent[key] = sameContent[key]!! - 1
+                    PlannedLine(l, Status.ALREADY_IMPORTED)
+                }
                 else -> {
                     val match = candidates.firstOrNull { t ->
                         t.amountCents == l.amountCents && abs(t.dateEpochDay - l.date.toEpochDay()) <= toleranceDays
