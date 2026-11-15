@@ -156,7 +156,9 @@ class EnableBankingClient(
                 val info = (t["remittance_information"] as? JsonArray)?.mapNotNull { it.str() }.orEmpty()
                 val label = (listOfNotNull(party) + info).distinct().joinToString(" ").replace(Regex("\\s+"), " ").trim().ifBlank { "Opération bancaire" }
                 val ref = t["entry_reference"].str()
-                val ext = "eb:$accountUid:" + (ref ?: sha1("$date|$signed|$label"))
+                // Identifiant indépendant de la session : il reste le même après un renouvellement d'accès
+                // (l'unicité est garantie par portefeuille dans la base).
+                val ext = "eb:" + (ref ?: sha1("$date|$signed|$label"))
                 ImportedLine(ext, date, signed, label)
             }
             return list to o["continuation_key"].str()

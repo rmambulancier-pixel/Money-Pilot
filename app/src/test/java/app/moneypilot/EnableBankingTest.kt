@@ -64,7 +64,7 @@ class EnableBankingTest {
         assertEquals(2, lines.size)
         assertEquals(-4590L, lines[0].amountCents)
         assertEquals("LECLERC CB 12/11", lines[0].label)
-        assertEquals("eb:u-1:R1", lines[0].externalId)
+        assertEquals("eb:R1", lines[0].externalId)
         assertEquals(210000L, lines[1].amountCents)
         assertEquals(LocalDate.of(2026, 11, 1), lines[1].date)
         assertEquals("next-page", next)

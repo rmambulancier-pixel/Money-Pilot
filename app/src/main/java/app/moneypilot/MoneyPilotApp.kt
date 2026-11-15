@@ -60,6 +60,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("relock_delay", 30)
         set(v) = prefs.edit().putInt("relock_delay", v).apply()
 
+    /** Synchronisation bancaire automatique à l'ouverture (au plus toutes les 6 h). */
+    var autoBankSync: Boolean
+        get() = prefs.getBoolean("auto_bank_sync", true)
+        set(v) = prefs.edit().putBoolean("auto_bank_sync", v).apply()
+
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)
         set(v) = prefs.edit().putLong("last_backup_at", v).apply()

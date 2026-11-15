@@ -94,6 +94,8 @@ class MainActivity : FragmentActivity() {
     private val bankService by lazy { BankService(this) }
     /** Texte partagé depuis une autre app (SMS bancaire, note) : transformé en brouillon. */
     private var sharedText by mutableStateOf<String?>(null)
+    /** Incrémenté à chaque retour au premier plan : déclenche la synchro bancaire si elle est due. */
+    private var resumeTick by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +133,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        resumeTick++
         if (needsLock()) {
             locked = true
             authenticate()
@@ -202,6 +205,9 @@ class MainActivity : FragmentActivity() {
         val stack by vm.stack.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+        LaunchedEffect(resumeTick, locked) {
+            if (!locked && app.settings.autoBankSync) vm.autoSync(bankService)
+        }
         LaunchedEffect(sharedText) {
             sharedText?.let { vm.selectTab(Tab.HOME); vm.submitQuickInput(it); sharedText = null }
         }
@@ -241,7 +247,7 @@ class MainActivity : FragmentActivity() {
             Surface(Modifier.fillMaxSize().padding(pad)) {
                 when (top) {
                     null -> when (tab) {
-                        Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt)
+                        Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt, bankService.isConfigured) { vm.autoSync(bankService, force = true) }
                         Tab.OPERATIONS -> OperationsScreen(vm)
                         Tab.STATS -> StatsScreen(vm)
                         Tab.BUDGETS -> BudgetsScreen(vm)
@@ -263,7 +269,7 @@ class MainActivity : FragmentActivity() {
                     is Route.Recap -> RecapScreen(vm, top)
                     Route.Import -> ImportScreen(vm)
                     Route.ImportPreview -> ImportPreviewScreen(vm)
-                    Route.Bank -> BankScreen(vm, bankService)
+                    Route.Bank -> BankScreen(vm, bankService, app.settings)
                     is Route.BankWeb -> BankWebScreen(vm, top, bankService)
                 }
             }

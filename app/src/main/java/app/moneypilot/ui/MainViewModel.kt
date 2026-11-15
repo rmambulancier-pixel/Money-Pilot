@@ -138,4 +138,61 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     }
 
     fun clearChat() { chat.value = emptyList() }
+
+    // ---------- Synchronisation bancaire automatique ----------
+
+    /** Imports bancaires contenant des doublons probables, en attente de vérification. */
+    val pendingReviews = MutableStateFlow<List<ImportSession>>(emptyList())
+    val syncing = MutableStateFlow(false)
+
+    /**
+     * À l'ouverture : pour chaque compte relié et valide, synchronisé il y a plus de 6 h,
+     * les NOUVELLES opérations sont enregistrées (comme Bankin) ; les doublons probables
+     * attendent une vérification ; les virements entre vos comptes sont reconnus.
+     * Respecte la limite de ~4 lectures par jour imposée par beaucoup de banques.
+     */
+    fun autoSync(bank: app.moneypilot.data.bank.BankService, force: Boolean = false) {
+        if (!bank.isConfigured || syncing.value) return
+        viewModelScope.launch {
+            syncing.value = true
+            var added = 0
+            val reviews = mutableListOf<ImportSession>()
+            val now = System.currentTimeMillis()
+            try {
+                for (l in repo.bankLinksNow()) {
+                    if (l.validUntilMillis < now) continue
+                    if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < 6 * 3_600_000L) continue
+                    try {
+                        val f = bank.fetch(l)
+                        val plan = repo.planImport(l.walletId, f.lines)
+                        val fresh = plan.filter { it.status == ImportPlanner.Status.NEW }.map { it.line.externalId }.toSet()
+                        // On n'importe que les nouveautés ; les doublons probables NE sont PAS rapprochés ici.
+                        val auto = plan.filter { it.status != ImportPlanner.Status.POSSIBLE_DUPLICATE }
+                        added += repo.applyImport(l.walletId, auto, fresh, "BANK").inserted
+                        repo.saveBankLink(l.copy(lastSyncMillis = now, lastBankBalanceCents = f.bankBalanceCents ?: l.lastBankBalanceCents))
+                        val dups = plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE }
+                        if (dups.isNotEmpty()) reviews += ImportSession("À vérifier : ${l.bankName}", l.walletId, "BANK", dups, l.id, f.bankBalanceCents)
+                    } catch (e: Exception) {
+                        toast("${l.bankName} : ${e.message ?: "synchronisation impossible"}")
+                    }
+                }
+                val transfers = repo.autoDetectTransfers()
+                pendingReviews.value = reviews
+                if (added > 0 || transfers > 0) {
+                    toast(buildString {
+                        if (added > 0) append("$added nouvelle(s) opération(s) bancaire(s)")
+                        if (transfers > 0) { if (isNotEmpty()) append(", "); append("$transfers virement(s) entre vos comptes reconnu(s)") }
+                    })
+                } else if (force) toast("Comptes à jour")
+            } finally {
+                syncing.value = false
+            }
+        }
+    }
+
+    fun openReview(session: ImportSession) {
+        pendingReviews.value = pendingReviews.value - session
+        importSession.value = session
+        push(Route.ImportPreview)
+    }
 }

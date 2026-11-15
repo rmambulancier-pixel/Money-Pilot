@@ -221,7 +221,7 @@ fun ImportPreviewScreen(vm: MainViewModel) {
 // ======================= BANQUE (ENABLE BANKING) =======================
 
 @Composable
-fun BankScreen(vm: MainViewModel, bank: BankService) {
+fun BankScreen(vm: MainViewModel, bank: BankService, settings: app.moneypilot.AppSettings) {
     val links by vm.bankLinks.collectAsStateWithLifecycle()
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
@@ -237,6 +237,7 @@ fun BankScreen(vm: MainViewModel, bank: BankService) {
     var pendingSession by remember { mutableStateOf<Pair<BankService.PendingAuth, EnableBankingClient.Session>?>(null) }
     var pasteUrl by rememberSaveable { mutableStateOf("") }
     var confirmForget by remember { mutableStateOf(false) }
+    var autoSync by remember { mutableStateOf(settings.autoBankSync) }
 
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -279,11 +280,27 @@ fun BankScreen(vm: MainViewModel, bank: BankService) {
             }
 
             if (!configured) {
-                item { SectionTitle("1. Identifiants de votre application Enable Banking") }
+                item { SectionTitle("Mise en place (une seule fois, environ 10 minutes)") }
                 item {
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Sur enablebanking.com : créez un compte, enregistrez une application (environnement Production), déclarez l'adresse de retour ci-dessous, " +
-                            "puis liez vos comptes bancaires dans le portail. Téléchargez la clé privée (.pem) générée.", style = MaterialTheme.typography.bodySmall)
+                        Text("1. Créez un compte gratuit sur Enable Banking.", style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://enablebanking.com/sign-in/"))) }
+                        }) { Text("Ouvrir enablebanking.com") }
+                        Text("2. Dans « API applications », ajoutez une application : environnement Production, nom « MoneyPilot », " +
+                            "et collez cette adresse de retour :", style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(redirect, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(redirect)); vm.toast("Adresse copiée")
+                            }) { Text("Copier") }
+                        }
+                        Text("3. Laissez le site générer la clé : le fichier .pem est téléchargé sur le téléphone. Notez l'« Application ID » affiché.",
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text("4. Sur la page de l'application, « Activate by linking accounts » : choisissez votre banque et autorisez vos comptes. " +
+                            "C'est ce qui rend l'accès gratuit (mode comptes personnels).", style = MaterialTheme.typography.bodyMedium)
+                        Text("5. Revenez ici, remplissez les deux champs ci-dessous.", style = MaterialTheme.typography.bodyMedium)
                         OutlinedTextField(appId, { appId = it }, label = { Text("Application ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(redirect, { redirect = it }, label = { Text("Adresse de retour déclarée") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(onClick = { keyPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -302,6 +319,16 @@ fun BankScreen(vm: MainViewModel, bank: BankService) {
                     }
                 }
             } else {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Synchronisation automatique")
+                            Text("À l'ouverture de l'app, au plus toutes les 6 h. Les doublons probables restent à vérifier.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(autoSync, { autoSync = it; settings.autoBankSync = it })
+                    }
+                }
                 if (links.isNotEmpty()) {
                     item { SectionTitle("Comptes reliés") }
                     items(links, key = { it.id }) { l -> LinkCard(l, wallets, txs, busy == null, vm, bank, ::launch) }
@@ -354,7 +381,10 @@ fun BankScreen(vm: MainViewModel, bank: BankService) {
     }
 
     pendingSession?.let { (auth, session) ->
-        AccountMappingDialog(auth, session, wallets, vm) { pendingSession = null }
+        AccountMappingDialog(auth, session, wallets, links, vm) {
+            pendingSession = null
+            vm.autoSync(bank, force = true)   // premier import (90 jours) tout de suite
+        }
     }
     if (confirmForget) {
         AlertDialog(
@@ -410,6 +440,14 @@ private fun LinkCard(
                         vm.push(Route.ImportPreview)
                     }
                 }) { Text("Synchroniser") }
+                if (expired || l.validUntilMillis - System.currentTimeMillis() < 14L * 86_400_000) {
+                    TextButton(enabled = enabled, onClick = {
+                        launch("Ouverture de ${l.bankName}…") {
+                            val b = bank.listBanks().firstOrNull { it.name == l.bankName } ?: error("Banque introuvable : choisissez-la dans la liste.")
+                            vm.push(Route.BankWeb(bank.startAuth(b)))
+                        }
+                    }) { Text("Renouveler") }
+                }
                 TextButton(onClick = { vm.run("Compte délié") { deleteBankLink(l.id) } }) { Text("Délier") }
             }
         }
@@ -422,13 +460,16 @@ private fun AccountMappingDialog(
     auth: BankService.PendingAuth,
     session: EnableBankingClient.Session,
     wallets: List<WalletEntity>,
+    existingLinks: List<BankLinkEntity>,
     vm: MainViewModel,
     onDone: () -> Unit,
 ) {
     data class Choice(val walletId: Long?, val label: String)
     val choices = listOf(Choice(null, "Créer un nouveau portefeuille"), Choice(-1, "Ne pas relier")) +
         wallets.filter { !it.archived }.map { Choice(it.id, it.name) }
-    var mapping by remember { mutableStateOf(session.accounts.associate { it.uid to (null as Long?) }) }
+    // Renouvellement : un compte déjà relié (même IBAN) retrouve automatiquement son portefeuille.
+    fun previous(a: EnableBankingClient.Account) = existingLinks.firstOrNull { it.ibanMasked == EnableBankingClient.maskIban(a.iban) && a.iban != null }
+    var mapping by remember { mutableStateOf(session.accounts.associate { it.uid to previous(it)?.walletId }) }
 
     AlertDialog(
         onDismissRequest = onDone,
@@ -452,6 +493,7 @@ private fun AccountMappingDialog(
                     session.accounts.forEach { a ->
                         val choice = mapping[a.uid]
                         if (choice == -1L) return@forEach
+                        previous(a)?.let { old -> if (old.accountUid != a.uid) deleteBankLink(old.id) }
                         val walletId = choice
                             ?: saveWallet(WalletEntity(name = (a.name ?: auth.bankName).take(40), type = WalletType.COURANT, initialBalanceCents = 0))
                         saveBankLink(BankLinkEntity(

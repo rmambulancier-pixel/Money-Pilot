@@ -177,6 +177,7 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
     var walletId by rememberSaveable { mutableStateOf<Long?>(null) }
     var dateDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var convertOpen by remember { mutableStateOf(false) }
 
     var draftApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(route.draft) {
@@ -239,6 +240,11 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
             Dropdown("Portefeuille", activeWallets, activeWallets.firstOrNull { it.id == walletId }, { it.name }, { walletId = it.id }, Modifier.fillMaxWidth())
             DateField(LocalDate.ofEpochDay(dateDay), { dateDay = it.toEpochDay() })
             OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+            if (existing != null && activeWallets.size > 1) {
+                androidx.compose.material3.OutlinedButton(onClick = { convertOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("C'est un virement entre mes comptes")
+                }
+            }
             Button(
                 enabled = canSave,
                 onClick = {
@@ -254,6 +260,32 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Enregistrer") }
         }
+    }
+    if (convertOpen && existing != null) {
+        val t = existing!!
+        val others = wallets.filter { !it.archived && it.id != t.walletId }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { convertOpen = false },
+            title = { Text(if (t.amountCents < 0) "Virement vers quel compte ?" else "Virement depuis quel compte ?") },
+            text = {
+                Column {
+                    Text("L'opération ne comptera plus comme ${if (t.amountCents < 0) "dépense" else "revenu"}. " +
+                        "Si la ligne correspondante existe déjà sur l'autre compte, elle sera associée ; sinon elle sera créée.",
+                        style = MaterialTheme.typography.bodySmall)
+                    others.forEach { w ->
+                        androidx.compose.material3.TextButton(onClick = {
+                            convertOpen = false
+                            vm.run(then = vm::pop) {
+                                val matched = convertToTransfer(t.id, w.id)
+                                vm.toast(if (matched) "Virement reconnu avec l'opération de « ${w.name} »" else "Virement créé vers « ${w.name} »")
+                            }
+                        }) { Text(w.name) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { convertOpen = false }) { Text("Annuler") } },
+        )
     }
     if (confirmDelete) {
         ConfirmDialog(

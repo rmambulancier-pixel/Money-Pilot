@@ -143,6 +143,51 @@ class Repository(private val db: AppDatabase) {
         ImportResult(inserted = ids.count { it > 0 }, reconciled = reconciled, skipped = plan.size - ids.count { it > 0 } - reconciled)
     }
 
+    // ---------- Virements internes ----------
+
+    /** Transforme une dépense et un revenu existants en un virement (deux jambes liées). */
+    suspend fun convertPairToTransfer(debitId: Long, creditId: Long) = db.withTransaction {
+        val d = db.transactions().getById(debitId) ?: return@withTransaction
+        val c = db.transactions().getById(creditId) ?: return@withTransaction
+        require(d.amountCents < 0 && c.amountCents == -d.amountCents && d.walletId != c.walletId) { "Paire incohérente" }
+        val gid = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.transactions().update(d.copy(kind = TxKind.TRANSFER, categoryId = null, transferGroupId = gid, updatedAt = now))
+        db.transactions().update(c.copy(kind = TxKind.TRANSFER, categoryId = null, transferGroupId = gid, updatedAt = now))
+    }
+
+    /**
+     * Transforme UNE opération en virement vers/depuis [otherWalletId].
+     * Si la contrepartie existe déjà (importée de l'autre compte), elle est réutilisée ;
+     * sinon la seconde jambe est créée.
+     */
+    suspend fun convertToTransfer(txId: Long, otherWalletId: Long): Boolean = db.withTransaction {
+        val t = db.transactions().getById(txId) ?: return@withTransaction false
+        require(t.kind != TxKind.TRANSFER && t.walletId != otherWalletId)
+        val counterpart = db.transactions().activeForWallet(otherWalletId).firstOrNull {
+            it.kind != TxKind.TRANSFER && it.amountCents == -t.amountCents && kotlin.math.abs(it.dateEpochDay - t.dateEpochDay) <= 5
+        }
+        if (counterpart != null) {
+            if (t.amountCents < 0) convertPairToTransfer(t.id, counterpart.id) else convertPairToTransfer(counterpart.id, t.id)
+            return@withTransaction true
+        }
+        val gid = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.transactions().update(t.copy(kind = TxKind.TRANSFER, categoryId = null, transferGroupId = gid, updatedAt = now))
+        db.transactions().insert(
+            TransactionEntity(walletId = otherWalletId, amountCents = -t.amountCents, kind = TxKind.TRANSFER, categoryId = null,
+                label = t.label, dateEpochDay = t.dateEpochDay, transferGroupId = gid, createdAt = now, updatedAt = now)
+        )
+        false
+    }
+
+    /** Détection automatique après un import bancaire. Retourne le nombre de virements reconnus. */
+    suspend fun autoDetectTransfers(): Int {
+        val pairs = app.moneypilot.domain.TransferDetector.detect(db.transactions().getAll())
+        pairs.forEach { convertPairToTransfer(it.debitId, it.creditId) }
+        return pairs.size
+    }
+
     // ---------- Objectifs ----------
 
     suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)

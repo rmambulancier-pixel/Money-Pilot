@@ -111,7 +111,7 @@ fun QuickInputBar(vm: MainViewModel) {
 }
 
 @Composable
-fun HomeScreen(vm: MainViewModel, lastBackupAt: Long) {
+fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, onSyncNow: () -> Unit) {
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
@@ -119,6 +119,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long) {
     val cats by vm.categories.collectAsStateWithLifecycle()
     val goals by vm.goals.collectAsStateWithLifecycle()
     val chat by vm.chat.collectAsStateWithLifecycle()
+    val links by vm.bankLinks.collectAsStateWithLifecycle()
+    val reviews by vm.pendingReviews.collectAsStateWithLifecycle()
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val isCurrentMonth = month == YearMonth.from(today)
@@ -169,6 +172,50 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long) {
                     items(listOf("Combien ce mois ?", "Par jour ?", "Reste à vivre ?", "Comparé au mois dernier ?", "Où part mon argent ?")) { q ->
                         AssistChip(onClick = { vm.submitQuickInput(q) }, label = { Text(q) })
                     }
+                }
+            }
+        }
+
+        // ---- Banque : synchro, vérifications en attente, consentements à renouveler ----
+        if (bankConfigured && links.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            val last = links.mapNotNull { it.lastSyncMillis }.maxOrNull()
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MpIcons.Bank, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.padding(4.dp))
+                    Text(
+                        when {
+                            syncing -> "Synchronisation des comptes…"
+                            last == null -> "Comptes bancaires jamais synchronisés"
+                            else -> "Comptes synchronisés il y a " + ago(now - last)
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.TextButton(enabled = !syncing, onClick = onSyncNow) { Text("Actualiser") }
+                }
+            }
+            items(reviews) { r ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.openReview(r) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Text("${r.plan.size} opération(s) de ${r.title.removePrefix("À vérifier : ")} ressemblent à des saisies existantes. Appuyez pour vérifier.",
+                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val soon = links.filter { it.validUntilMillis - now < 14L * 86_400_000 }
+            if (soon.isNotEmpty()) item {
+                val expired = soon.any { it.validUntilMillis < now }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.push(Route.Bank) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Text(if (expired) "Accès bancaire expiré (${soon.first().bankName}). Appuyez pour le renouveler en 1 minute."
+                        else "L'accès à ${soon.first().bankName} expire bientôt. Appuyez pour le renouveler.",
+                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else if (!bankConfigured && hasData) {
+            item {
+                androidx.compose.material3.TextButton(onClick = { vm.push(Route.Bank) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Icon(MpIcons.Bank, null, Modifier.size(18.dp)); Spacer(Modifier.padding(4.dp)); Text("Relier mes comptes bancaires")
                 }
             }
         }
@@ -323,5 +370,15 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+private fun ago(ms: Long): String {
+    val min = ms / 60_000
+    return when {
+        min < 1 -> "moins d'une minute"
+        min < 60 -> "$min min"
+        min < 60 * 24 -> "${min / 60} h"
+        else -> "${min / (60 * 24)} j"
     }
 }

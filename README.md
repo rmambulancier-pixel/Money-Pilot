@@ -3,7 +3,7 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.3.0**
+Version actuelle : **0.3.1**
 
 ## Nouveautés de la v0.3
 
@@ -56,7 +56,9 @@ En France, lire ses comptes depuis une application passe obligatoirement par un 
 6. Choisissez votre banque, authentifiez-vous sur sa page, associez chaque compte à un portefeuille.
 7. « Synchroniser » ouvre l'aperçu d'import : rien n'est enregistré sans validation. Le solde annoncé par la banque est comparé à celui de MoneyPilot.
 
-Limites connues : accès valable jusqu'à 180 jours selon la banque, puis reconnexion ; environ 4 synchronisations par jour chez beaucoup de banques ; historique de 90 jours au premier passage ; un virement entre deux de vos comptes reliés apparaît comme une dépense et un revenu (à convertir à la main pour l'instant).
+Au quotidien (v0.3.1) : synchronisation automatique à l'ouverture (au plus toutes les 6 h, désactivable), nouvelles opérations enregistrées et catégorisées directement, doublons probables mis de côté pour vérification, virements entre vos comptes reliés reconnus automatiquement (les deux libellés doivent indiquer un virement), rappel 14 jours avant l'expiration de l'accès et renouvellement en un geste. Une opération peut aussi être transformée à la main en virement (« C'est un virement entre mes comptes »).
+
+Limites connues : accès valable jusqu'à 180 jours selon la banque, puis renouvellement ; environ 4 synchronisations par jour chez beaucoup de banques ; historique de 90 jours au premier passage.
 
 ## Compilation par GitHub Actions
 
