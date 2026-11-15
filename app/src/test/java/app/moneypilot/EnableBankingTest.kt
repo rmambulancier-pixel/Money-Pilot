@@ -109,4 +109,21 @@ class EnableBankingTest {
         val body = """{"transactions":[{"entry_reference":"Z","transaction_amount":{"amount":"0.00","currency":"EUR"},"credit_debit_indicator":"CRDT","status":"BOOK","booking_date":"2026-11-01","debtor":{"name":"MICKAEL LOUIS ROTH"},"remittance_information":["Alma"]}]}"""
         assertTrue(EnableBankingClient.parseTransactions(body, "u").first.isEmpty())
     }
+
+    @Test fun operations_en_attente_lues_a_part() {
+        val body = """{"transactions":[
+            {"entry_reference":"P1","transaction_amount":{"amount":"50.29","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"PDNG","booking_date":"2026-11-15","creditor":{"name":"Petrolec Sud"}},
+            {"entry_reference":"B1","transaction_amount":{"amount":"1.00","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-14"}]}"""
+        assertEquals(listOf("eb:B1"), EnableBankingClient.parseTransactions(body, "u").first.map { it.externalId })
+        val p = EnableBankingClient.parseTransactions(body, "u", pending = true).first
+        assertEquals(-5029L, p.single().amountCents)
+    }
+
+    @Test fun export_csv() {
+        val csv = app.moneypilot.domain.CsvExport.build(
+            listOf(app.moneypilot.data.db.TransactionEntity(1, 1, -123456, app.moneypilot.domain.TxKind.EXPENSE, 2, "Garage \"Dupont\"; pneus", "", 20_407)),
+            listOf(app.moneypilot.data.db.WalletEntity(1, "Courant", app.moneypilot.domain.WalletType.COURANT, 0)),
+            listOf(app.moneypilot.data.db.CategoryEntity(2, "Transport", app.moneypilot.domain.CategoryKind.EXPENSE)))
+        assertTrue(csv.lines()[1].startsWith("2025-11-15;\"Courant\";Dépense;\"Transport\";\"Garage \"\"Dupont\"\"; pneus\";-1234,56;"))
+    }
 }

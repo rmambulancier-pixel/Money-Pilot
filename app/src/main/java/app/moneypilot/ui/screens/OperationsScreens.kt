@@ -73,8 +73,19 @@ fun OperationsScreen(vm: MainViewModel) {
 
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val walletName = remember(wallets) { wallets.associate { it.id to it.name } }
-    val list = remember(txs, month, walletFilter) {
-        txs.filter {
+    var query by rememberSaveable { mutableStateOf("") }
+    val searching = query.trim().length >= 2
+    val list = remember(txs, month, walletFilter, query, catName) {
+        if (searching) {
+            // Recherche sur tous les mois : libellé, note, catégorie ou montant (« 21,99 »).
+            val q = app.moneypilot.domain.Text.fold(query)
+            val amount = Money.parseEurosToCents(query.trim())
+            txs.filter { t ->
+                (walletFilter == null || t.walletId == walletFilter) && (
+                    app.moneypilot.domain.Text.fold(t.label + " " + t.note + " " + (t.categoryId?.let { catName[it] } ?: "")).contains(q) ||
+                        (amount != null && kotlin.math.abs(t.amountCents) == amount))
+            }.take(300)
+        } else txs.filter {
             val d = LocalDate.ofEpochDay(it.dateEpochDay)
             YearMonth.from(d) == month && (walletFilter == null || it.walletId == walletFilter)
         }
@@ -83,7 +94,10 @@ fun OperationsScreen(vm: MainViewModel) {
     val shown = remember(list, walletFilter) {
         if (walletFilter != null) list else list.filter { it.kind != TxKind.TRANSFER || it.amountCents < 0 }
     }
-    val summary = remember(list) { FinanceEngine.monthSummary(list, month) }
+    val summary = remember(list, searching) {
+        if (searching) app.moneypilot.domain.StatsEngine.totals(list, app.moneypilot.domain.DateRange(LocalDate.MIN, LocalDate.MAX)).let { FinanceEngine.MonthSummary(it.incomeCents, it.expenseCents) }
+        else FinanceEngine.monthSummary(list, month)
+    }
     val byDay = remember(shown) { shown.groupBy { it.dateEpochDay } }
 
     Scaffold(
@@ -94,7 +108,12 @@ fun OperationsScreen(vm: MainViewModel) {
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
-            item { MonthSelector(month) { vm.month.value = it } }
+            item {
+                OutlinedTextField(query, { query = it }, placeholder = { Text("Rechercher : marchand, catégorie, montant…") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            if (!searching) item { MonthSelector(month) { vm.month.value = it } }
+            else item { Text("${list.size} résultat(s) sur tout l'historique", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = walletFilter == null, onClick = { walletFilter = null }, label = { Text("Tous") })
@@ -110,7 +129,7 @@ fun OperationsScreen(vm: MainViewModel) {
                 }
             }
             if (shown.isEmpty()) {
-                item { Text("Aucune opération ce mois-ci.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text(if (searching) "Aucun résultat." else "Aucune opération ce mois-ci.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             byDay.forEach { (day, rows) ->
                 item(key = "d$day") { SectionTitle(LocalDate.ofEpochDay(day).fr()) }

@@ -24,19 +24,23 @@ import java.time.LocalDate
 class SyncEngine(private val repo: Repository, private val bank: BankService) {
 
     data class Review(val title: String, val walletId: Long, val plan: List<ImportPlanner.PlannedLine>, val linkId: Long, val bankBalanceCents: Long?)
-    data class Result(val added: Int = 0, val transfers: Int = 0, val duplicates: Int = 0, val reviews: List<Review> = emptyList(), val errors: List<String> = emptyList())
+    data class Result(val added: Int = 0, val transfers: Int = 0, val duplicates: Int = 0, val reviews: List<Review> = emptyList(), val errors: List<String> = emptyList(),
+        /** Opérations en attente par portefeuille ; null = aucun compte relu cette fois-ci. */
+        val pending: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>? = null)
 
     suspend fun run(savingsWalletId: Long, force: Boolean): Result {
         if (!bank.isConfigured || !LOCK.tryLock()) return Result()
         try {
             var added = 0
             val reviews = mutableListOf<Review>(); val errors = mutableListOf<String>()
+            val pending = HashMap<Long, List<app.moneypilot.domain.importing.ImportedLine>>()
             val now = System.currentTimeMillis()
             for (l in repo.bankLinksNow()) {
                 if (l.validUntilMillis < now) continue
                 if (!force && l.lastSyncMillis != null && now - l.lastSyncMillis < 6 * 3_600_000L) continue
                 try {
                     val f = bank.fetch(l)
+                    pending[l.walletId] = f.pending
                     val plan = repo.planImport(l.walletId, f.lines, "BANK")
                     val fresh = plan.filter { it.status == ImportPlanner.Status.NEW }.map { it.line.externalId }.toSet()
                     // Seules les nouveautés sont enregistrées ; les doublons probables attendent une vérification.
@@ -56,7 +60,7 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
             repo.linkRulesToTransactions()
             // Solde affiché = solde de la banque (l'historique ne remonte pas à l'ouverture du compte).
             repo.bankLinksNow().forEach { l -> l.lastBankBalanceCents?.let { repo.alignWalletOnBank(l.walletId, it) } }
-            return Result(added, transfers, duplicates, reviews, errors)
+            return Result(added, transfers, duplicates, reviews, errors, pending.takeIf { it.isNotEmpty() })
         } finally {
             LOCK.unlock()
         }

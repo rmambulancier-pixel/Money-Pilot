@@ -145,6 +145,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
 
     /** Imports bancaires contenant des doublons probables, en attente de vérification. */
     val pendingReviews = MutableStateFlow<List<ImportSession>>(emptyList())
+    /** Paiements en attente chez la banque (pas encore comptabilisés), par portefeuille. */
+    val pendingOps = MutableStateFlow<Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>>(emptyMap())
     val syncing = MutableStateFlow(false)
 
     /**
@@ -163,6 +165,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             try {
                 val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force)
                 r.errors.forEach { toast(it) }
+                r.pending?.let { pendingOps.value = pendingOps.value + it }
                 pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
                 if (r.duplicates > 0) toast("${r.duplicates} doublon(s) d'import mis à la corbeille")
                 if (r.added > 0 || r.transfers > 0) {

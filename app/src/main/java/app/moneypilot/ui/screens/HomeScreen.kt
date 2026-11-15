@@ -122,6 +122,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val links by vm.bankLinks.collectAsStateWithLifecycle()
     val reviews by vm.pendingReviews.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val pendingOps by vm.pendingOps.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val isCurrentMonth = month == YearMonth.from(today)
@@ -198,6 +199,21 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                     )
                     androidx.compose.material3.TextButton(enabled = !syncing, onClick = onSyncNow) { Text("Actualiser") }
+                }
+            }
+            val waiting = pendingOps.values.flatten()
+            if (waiting.isNotEmpty()) item {
+                var open by remember { mutableStateOf(false) }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { open = !open }) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("En attente chez la banque : ${waiting.size} opération(s), ${Money.format(waiting.sumOf { it.amountCents }, signed = true)}",
+                            style = MaterialTheme.typography.titleSmall)
+                        Text("Pas encore comptées dans les soldes ; elles le seront une fois comptabilisées. Disponible réel estimé : ${Money.format(available + waiting.sumOf { it.amountCents })}",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (open) waiting.sortedByDescending { it.date }.forEach {
+                            Text("• ${it.date.frShort()} ${it.label.take(32)} ${Money.format(it.amountCents, signed = true)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
             items(reviews) { r ->
@@ -370,7 +386,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
         }
 
         item { SectionTitle("Portefeuilles") }
-        items(wallets.filter { !it.archived }, key = { "w${it.id}" }) { w ->
+        // Un portefeuille vide, jamais utilisé et non relié à la banque n'encombre pas l'accueil (il reste dans Plus → Portefeuilles).
+        val used = txs.map { it.walletId }.toSet() + links.map { it.walletId }
+        items(wallets.filter { !it.archived && (it.id in used || (balances[it.id] ?: 0L) != 0L || wallets.size <= 2) }, key = { "w${it.id}" }) { w ->
             ListItem(
                 headlineContent = { Text(w.name) },
                 supportingContent = { Text(w.type.label) },

@@ -395,6 +395,16 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
             } finally { busy = null }
         }
     }
+    var pendingCsv by remember { mutableStateOf<ByteArray?>(null) }
+    val createCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val data = pendingCsv; pendingCsv = null
+        if (uri != null && data != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
+                vm.toast("Export CSV enregistré")
+            } catch (e: Exception) { vm.toast("Échec de l'export : ${e.message}") }
+        }
+    }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -451,6 +461,17 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Chiffrer et enregistrer le fichier") }
+
+            SectionTitle("Exporter en tableur")
+            Text("Fichier CSV de toutes les opérations, pour Excel ou LibreOffice. Attention : ce fichier n'est PAS chiffré, ne le laisse pas traîner.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val s = vm.repo.snapshot()
+                    pendingCsv = app.moneypilot.domain.CsvExport.build(s.transactions, s.wallets, s.categories).toByteArray(Charsets.UTF_8)
+                    createCsv.launch("moneypilot-operations-${LocalDate.now()}.csv")
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Exporter les opérations (CSV)") }
 
             SectionTitle("Restaurer une sauvegarde")
             Text("La restauration REMPLACE toutes les données actuelles. Un aperçu est affiché avant confirmation.",

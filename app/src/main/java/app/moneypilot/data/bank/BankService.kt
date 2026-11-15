@@ -21,7 +21,7 @@ class BankService(context: Context) {
     private val secrets = SecretStore(context.applicationContext)
 
     data class PendingAuth(val bankName: String)
-    data class Fetched(val lines: List<ImportedLine>, val bankBalanceCents: Long?)
+    data class Fetched(val lines: List<ImportedLine>, val bankBalanceCents: Long?, val pending: List<ImportedLine> = emptyList())
 
     val isConfigured: Boolean
         get() = secrets.getString(SecretStore.EB_APP_ID) != null && secrets.getString(SecretStore.EB_PRIVATE_KEY) != null
@@ -98,7 +98,7 @@ class BankService(context: Context) {
             c.transactions(link.accountUid, from)
         }
         val balance = runCatching { c.balance(link.accountUid) }.getOrNull()
-        Fetched(lines, balance)
+        Fetched(lines, balance, c.pendingSeen.distinctBy { it.externalId })
     }
 
     /** Relit tout l'historique que la banque veut bien redonner (pour récupérer les codes d'activité). */

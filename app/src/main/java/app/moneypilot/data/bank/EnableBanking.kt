@@ -134,12 +134,12 @@ class EnableBankingClient(
          * Convertit la réponse /transactions en lignes d'import.
          * Seules les opérations comptabilisées (BOOK) sont gardées : les « à venir » changent encore.
          */
-        fun parseTransactions(body: String, accountUid: String): Pair<List<ImportedLine>, String?> {
+        fun parseTransactions(body: String, accountUid: String, pending: Boolean = false): Pair<List<ImportedLine>, String?> {
             val o = json.parseToJsonElement(body).jsonObject
             val list = (o["transactions"] as? JsonArray).orEmpty().mapNotNull { e ->
                 val t = e.jsonObject
                 val status = t["status"].str()
-                if (status != null && status != "BOOK") return@mapNotNull null
+                if (pending) { if (status != "PDNG") return@mapNotNull null } else if (status != null && status != "BOOK") return@mapNotNull null
                 val amtObj = t.obj("transaction_amount") ?: return@mapNotNull null
                 if ((amtObj["currency"].str() ?: "EUR") != "EUR") return@mapNotNull null
                 val raw = parseSignedAmount(amtObj["amount"].str() ?: return@mapNotNull null) ?: return@mapNotNull null
@@ -216,6 +216,10 @@ class EnableBankingClient(
     fun createSession(code: String): Session =
         parseSession(call("POST", "/sessions", buildJsonObject { put("code", code) }.toString()))
 
+    /** Opérations « en attente » vues lors du dernier appel à [transactions] (affichage seulement, jamais enregistrées). */
+    var pendingSeen: MutableList<ImportedLine> = mutableListOf()
+        private set
+
     fun balance(accountUid: String): Long? = parseBalance(call("GET", "/accounts/$accountUid/balances"))
 
     /** Toutes les opérations depuis [from], pages comprises (on suit continuation_key jusqu'au bout). */
@@ -226,6 +230,7 @@ class EnableBankingClient(
      */
     fun transactions(accountUid: String, from: LocalDate, longest: Boolean = false): List<ImportedLine> {
         val out = mutableListOf<ImportedLine>()
+        pendingSeen = mutableListOf()
         var key: String? = null
         var guard = 0
         do {
@@ -234,8 +239,10 @@ class EnableBankingClient(
                 if (longest) append("&strategy=longest")
                 if (key != null) append("&continuation_key=" + URLEncoder.encode(key, "UTF-8"))
             }
-            val (lines, next) = parseTransactions(call("GET", q), accountUid)
+            val body = call("GET", q)
+            val (lines, next) = parseTransactions(body, accountUid)
             out += lines
+            pendingSeen += parseTransactions(body, accountUid, pending = true).first
             key = next
         } while (key != null && ++guard < 200)
         return out
