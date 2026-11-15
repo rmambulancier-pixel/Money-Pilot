@@ -143,6 +143,7 @@ class EnableBankingClient(
                 val amtObj = t.obj("transaction_amount") ?: return@mapNotNull null
                 if ((amtObj["currency"].str() ?: "EUR") != "EUR") return@mapNotNull null
                 val raw = parseSignedAmount(amtObj["amount"].str() ?: return@mapNotNull null) ?: return@mapNotNull null
+                if (raw == 0L) return@mapNotNull null // validations à 0 € (ex. accès d'un service tiers) : pas des opérations
                 val abs = kotlin.math.abs(raw)
                 val signed = when (t["credit_debit_indicator"].str()) {
                     "DBIT" -> -abs

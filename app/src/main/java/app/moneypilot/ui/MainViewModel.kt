@@ -182,6 +182,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                         toast("${l.bankName} : ${e.message ?: "synchronisation impossible"}")
                     }
                 }
+                repo.trashZeroAmount()
                 val dups = repo.trashImportDuplicates()
                 if (dups > 0) toast("$dups doublon(s) d'import mis à la corbeille")
                 val sw = savingsWalletId()
@@ -206,6 +207,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     fun cleanup(showNothing: Boolean = false) {
         viewModelScope.launch {
             repo.ensureDefaultCategories()
+            repo.trashZeroAmount()
             repo.recategorizeUncategorized()
             val d = repo.trashImportDuplicates()
             val sw = savingsWalletId()

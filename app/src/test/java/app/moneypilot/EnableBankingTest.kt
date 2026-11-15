@@ -104,4 +104,9 @@ class EnableBankingTest {
         assertEquals("EXPIRED_SESSION", e.code)
         assertEquals(401, e.status)
     }
+
+    @Test fun validations_a_zero_euro_ignorees() {
+        val body = """{"transactions":[{"entry_reference":"Z","transaction_amount":{"amount":"0.00","currency":"EUR"},"credit_debit_indicator":"CRDT","status":"BOOK","booking_date":"2026-11-01","debtor":{"name":"MICKAEL LOUIS ROTH"},"remittance_information":["Alma"]}]}"""
+        assertTrue(EnableBankingClient.parseTransactions(body, "u").first.isEmpty())
+    }
 }

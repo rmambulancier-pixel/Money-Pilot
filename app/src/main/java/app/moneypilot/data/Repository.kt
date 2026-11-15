@@ -256,6 +256,13 @@ class Repository(private val db: AppDatabase) {
         return pairs.size
     }
 
+    /** Opérations importées à 0,00 € (validations techniques) : mises à la corbeille. */
+    suspend fun trashZeroAmount(): Int {
+        val ids = db.transactions().getAll().filter { it.deletedAt == null && it.amountCents == 0L && it.importSource != null }.map { it.id }
+        if (ids.isNotEmpty()) db.transactions().softDelete(ids, System.currentTimeMillis())
+        return ids.size
+    }
+
     /** Met à la corbeille (réversible) les doublons créés par deux imports d'une même opération. */
     suspend fun trashImportDuplicates(): Int = db.withTransaction {
         val extras = app.moneypilot.domain.DuplicateFinder.extras(db.transactions().getAll())
