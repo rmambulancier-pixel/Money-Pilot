@@ -159,7 +159,7 @@ class EnableBankingClient(
                 // Identifiant indépendant de la session : il reste le même après un renouvellement d'accès
                 // (l'unicité est garantie par portefeuille dans la base).
                 val ext = "eb:" + (ref ?: sha1("$date|$signed|$label"))
-                ImportedLine(ext, date, signed, label)
+                ImportedLine(ext, date, signed, label, t["merchant_category_code"].str())
             }
             return list to o["continuation_key"].str()
         }

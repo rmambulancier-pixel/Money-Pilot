@@ -18,6 +18,8 @@ data class ImportedLine(
     val date: LocalDate,
     val amountCents: Long,
     val label: String,
+    /** Code d'activité du marchand (MCC, norme ISO 18245) quand la banque le transmet. */
+    val mcc: String? = null,
 )
 
 class ImportException(message: String) : Exception(message)

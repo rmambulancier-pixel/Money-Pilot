@@ -323,7 +323,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                     StatCard("Dépenses", Money.format(forecast.summary.expenseCents), Modifier.weight(1f), color = expenseColor())
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCard("Reste à vivre constaté", Money.format(forecast.realCents), Modifier.weight(1f),
+                    StatCard(if (isCurrentMonth) "Reste à vivre constaté" else "Solde du mois", Money.format(forecast.realCents), Modifier.weight(1f),
+                        subtitle = if (isCurrentMonth) null else "entrées − sorties",
                         color = if (forecast.realCents < 0) expenseColor() else incomeColor())
                     StatCard("Reste à vivre prévu", Money.format(forecast.projectedCents), Modifier.weight(1f),
                         color = if (forecast.projectedCents < 0) expenseColor() else incomeColor(), subtitle = "avec échéances")

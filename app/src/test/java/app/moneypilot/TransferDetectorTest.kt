@@ -43,4 +43,14 @@ class TransferDetectorTest {
         )
         assertEquals(listOf(TransferDetector.Pair(1, 2)), TransferDetector.detect(txs))
     }
+
+    @Test fun versement_du_conjoint_jamais_apparie() {
+        val txs = listOf(
+            t(1, 1, -10_000, 0, "To Sergine Weidmann"),
+            t(2, 2, 10_000, 0, "Stephie P From Stephie P"),
+            t(3, 1, -30_000, 0, "Virement à : MICKAEL LOUIS ROTH & STEPHIE PONTHIEUX"),
+            t(4, 2, 30_000, 0, "Virement de : STEPHIE MARIE-ANTOINETTE PONTHIEUX"),
+        )
+        assertEquals(emptyList<TransferDetector.Pair>(), TransferDetector.detect(txs))
+    }
 }

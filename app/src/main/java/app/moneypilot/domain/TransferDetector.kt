@@ -27,6 +27,20 @@ object TransferDetector {
         return listOf(" VIR ", " VIREMENT", " TRANSFERT", " VIRT ", " TRANSFER", " FROM ", " TO ").any { f.contains(it) }
     }
 
+    private val NOISE = setOf("TO", "FROM", "VIR", "VIREMENT", "VIRT", "TRANSFER", "TRANSFERT", "SEPA", "INST", "DE", "A", "AU", "VERS",
+        "RECU", "EMIS", "PAIEMENT", "ENVOYE", "PAR", "MME", "MR", "MLE", "ET")
+
+    /** Premier mot significatif du libellé (en pratique : le prénom de l'émetteur ou du bénéficiaire). */
+    private fun firstName(label: String): String? =
+        Text.fold(label).split(' ').firstOrNull { it.length >= 3 && it !in NOISE && it.none { c -> c.isDigit() } }
+
+    /** Si les deux libellés nomment quelqu'un, ce doit être la même personne (un versement du conjoint n'est pas un virement interne). */
+    private fun sameParty(a: String, b: String): Boolean {
+        val x = firstName(a) ?: return true
+        val y = firstName(b) ?: return true
+        return x == y
+    }
+
     fun detect(txs: List<TransactionEntity>, maxDays: Long = 3): List<Pair> {
         val eligible = txs.filter {
             it.deletedAt == null && it.importSource != null && it.recurringRuleId == null &&
@@ -39,7 +53,7 @@ object TransferDetector {
                 .filter { c ->
                     c.walletId != d.walletId && c.amountCents == -d.amountCents &&
                         abs(c.dateEpochDay - d.dateEpochDay) <= maxDays &&
-                        looksLikeTransfer(c.label)
+                        looksLikeTransfer(c.label) && sameParty(d.label, c.label)
                 }
                 .minByOrNull { abs(it.dateEpochDay - d.dateEpochDay) } ?: continue
             credits.remove(match)

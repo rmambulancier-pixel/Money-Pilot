@@ -3,7 +3,7 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.4.0**
+Version actuelle : **0.4.1**
 
 ## Nouveautés de la v0.3
 

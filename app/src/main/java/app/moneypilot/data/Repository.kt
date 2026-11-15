@@ -175,7 +175,7 @@ class Repository(private val db: AppDatabase) {
             TransactionEntity(
                 walletId = walletId, amountCents = l.amountCents,
                 kind = if (expense) TxKind.EXPENSE else TxKind.INCOME,
-                categoryId = cat.guess(l.label, expense), label = l.label.take(140), note = "",
+                categoryId = cat.guess(l.label, expense) ?: if (expense) cat.byMcc(l.mcc) else null, label = l.label.take(140), note = "",
                 dateEpochDay = l.date.toEpochDay(), externalId = l.externalId, importSource = source,
                 createdAt = now, updatedAt = now,
             )

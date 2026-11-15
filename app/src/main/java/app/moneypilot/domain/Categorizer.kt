@@ -61,6 +61,33 @@ class Categorizer(
         return null
     }
 
+    /** Catégorie déduite du code d'activité du marchand, quand le libellé seul n'a rien donné. */
+    fun byMcc(mcc: String?): Long? {
+        val c = mcc?.trim()?.toIntOrNull() ?: return null
+        val name = when (c) {
+            5411, 5422, 5441, 5451, 5462, 5499, 5300 -> "Alimentation"
+            in 5811..5814 -> "Restaurants et sorties"
+            5541, 5542, 5983, 4111, 4112, 4121, 4131, 4784, 4789, 7523, in 7531..7549, 5511, 5533 -> "Transport"
+            5912, 5975, 5976, in 8011..8099 -> "Santé"
+            4812, 4814, 4899, in 5815..5818 -> "Télécom et abonnements"
+            in 5611..5699 -> "Habillement"
+            5200, 5211, 5231, 5251, 5261, 5712, 5719, 5722, 5732 -> "Maison et bricolage"
+            7230, 7297, 7298, 5977 -> "Beauté et bien-être"
+            7832, 7841, 7922, in 7991..7999, 5941, 5945, 5942, 5735 -> "Loisirs"
+            in 3000..3999, 4511, 7011, 4722, 4411 -> "Voyages"
+            6300, 5960 -> "Assurances"
+            6010, 6011 -> "Retraits d'espèces"
+            4900 -> "Énergie"
+            9311, 9222 -> "Impôts et taxes"
+            742, 5995 -> "Animaux"
+            in 8211..8299 -> "Éducation et formation"
+            8398 -> "Dons"
+            5310, 5311, 5331, 5399, 5999, 5964 -> "Divers"
+            else -> return null
+        }
+        return categoryIdByName[name] ?: if (name == "Restaurants et sorties") categoryIdByName["Loisirs"] else null
+    }
+
     companion object {
         /** Ordre important : la première catégorie qui correspond gagne. */
         val EXPENSE_KEYWORDS: List<Pair<String, List<String>>> = listOf(
