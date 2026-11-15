@@ -94,6 +94,7 @@ import java.time.format.DateTimeFormatter
 fun MoreScreen(vm: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { SectionTitle("Suivi") }
+        item { MoreItem("Coach", "Score, priorités, abonnements, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) } }
         item { MoreItem("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) } }
         item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
         item { SectionTitle("Banque") }

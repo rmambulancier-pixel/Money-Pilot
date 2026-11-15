@@ -143,6 +143,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val daysSinceBackup = if (lastBackupAt == 0L) null else TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - lastBackupAt)
     val hasData = txs.isNotEmpty()
+    val coach = remember(wallets, cats, txs, budgets) { app.moneypilot.domain.Insights.report(wallets, cats, txs, budgets, today) }
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -284,6 +285,19 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             }
         }
 
+        if (hasData) item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.push(Route.Coach) },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MpIcons.Sparkle, null)
+                    Spacer(Modifier.padding(4.dp))
+                    Column {
+                        Text("Coach : santé financière ${coach.health.score} / 100", style = MaterialTheme.typography.titleSmall)
+                        coach.advice.firstOrNull()?.let { Text("Priorité : ${it.title}", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
         item { MonthSelector(month) { vm.month.value = it } }
 
         item {

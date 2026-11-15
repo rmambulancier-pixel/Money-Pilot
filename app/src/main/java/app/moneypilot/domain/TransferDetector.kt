@@ -24,8 +24,7 @@ object TransferDetector {
         val f = " ${Text.fold(label)} "
         if (SavingsMoves.matches(label)) return false // traités à part (portefeuille d'épargne)
         // Banques françaises (VIR, VIREMENT…) et libellés Revolut (« To X », « Y From X », « Transfer… »).
-        return listOf(" VIR ", " VIREMENT", " TRANSFERT", " VIRT ", " TRANSFER", " FROM ").any { f.contains(it) } ||
-            f.startsWith(" TO ")
+        return listOf(" VIR ", " VIREMENT", " TRANSFERT", " VIRT ", " TRANSFER", " FROM ", " TO ").any { f.contains(it) }
     }
 
     fun detect(txs: List<TransactionEntity>, maxDays: Long = 3): List<Pair> {

@@ -1,0 +1,142 @@
+package app.moneypilot.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.moneypilot.domain.Insights
+import app.moneypilot.domain.Money
+import app.moneypilot.ui.MainViewModel
+import app.moneypilot.ui.components.AmountField
+import app.moneypilot.ui.components.BackTopBar
+import app.moneypilot.ui.components.SectionTitle
+import app.moneypilot.ui.components.SplitBar
+import java.time.LocalDate
+
+@Composable
+fun CoachScreen(vm: MainViewModel) {
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    val txs by vm.transactions.collectAsStateWithLifecycle()
+    val budgets by vm.budgets.collectAsStateWithLifecycle()
+    val rep = remember(wallets, cats, txs, budgets) { Insights.report(wallets, cats, txs, budgets, LocalDate.now()) }
+    val h = rep.health
+    val catName = remember(cats) { cats.associate { it.id to it.name } }
+    var monthly by rememberSaveable { mutableStateOf("") }
+    var years by rememberSaveable { mutableStateOf(10) }
+    var rate by rememberSaveable { mutableStateOf("3") }
+
+    Scaffold(topBar = { BackTopBar("Coach", vm::pop) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad).imePadding()) {
+            item {
+                Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Santé financière", style = MaterialTheme.typography.labelLarge)
+                        Text("${h.score} / 100", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        LinearProgressIndicator(progress = { h.score / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                        Text(if (h.months == 0) "Pas encore de mois complet à analyser."
+                            else "Calculé sur ${h.months} mois complet(s) : taux d'épargne (40 pts), matelas de sécurité (30), poids des charges essentielles (15), budgets tenus (15).",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (h.months > 0) item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Par mois en moyenne : ${Money.format(h.avgIncomeCents)} de revenus, ${Money.format(h.avgExpenseCents)} de dépenses, " +
+                        "${Money.format(h.avgSavedCents, signed = true)} de côté" + (h.savingsRatePct?.let { " ($it %)" } ?: "") +
+                        if (h.avgInvestedCents > 0) ", dont ${Money.format(h.avgInvestedCents)} investis." else ".")
+                    Text("Matelas de sécurité : ${Money.format(h.savingsBalanceCents)}" +
+                        (h.emergencyMonths?.let { ", soit ${"%.1f".format(it).replace('.', ',')} mois de dépenses essentielles." } ?: "."))
+                    if (h.needsPct != null) {
+                        Text("Règle 50/30/20 : besoins ${h.needsPct} %, envies ${h.wantsPct} %, épargne ${h.savingsRatePct} % (repère : 50 / 30 / 20).",
+                            style = MaterialTheme.typography.bodyMedium)
+                        SplitBar(listOf(
+                            h.avgNeedsCents to MaterialTheme.colorScheme.primary,
+                            h.avgWantsCents to MaterialTheme.colorScheme.tertiary,
+                            h.avgSavedCents.coerceAtLeast(0) to MaterialTheme.colorScheme.secondary,
+                        ))
+                    }
+                }
+            }
+            item { SectionTitle("Priorités, dans l'ordre") }
+            items(rep.advice) { a ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(a.title, style = MaterialTheme.typography.titleSmall)
+                        Text(a.text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            if (rep.budgetSuggestions.isNotEmpty()) item {
+                Button(onClick = { vm.run { val n = applyBudgetSuggestions(rep.budgetSuggestions); vm.toast("$n budget(s) créé(s) : ajuste-les dans l'onglet Budgets") } },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Créer ${rep.budgetSuggestions.size} budgets à partir de ma moyenne") }
+            }
+            if (rep.recurring.isNotEmpty()) {
+                item { SectionTitle("Dépenses récurrentes détectées") }
+                items(rep.recurring, key = { it.key }) { r ->
+                    ListItem(
+                        headlineContent = { Text(r.label) },
+                        supportingContent = { Text((r.categoryId?.let { catName[it] } ?: "Sans catégorie") + " · ${Money.format(r.yearlyCents)} par an") },
+                        trailingContent = { Text("${Money.format(r.monthlyCents)} / mois") },
+                    )
+                }
+            }
+            item { SectionTitle("Simulateur : ce que rapporte la régularité") }
+            item {
+                val suggested = (h.avgIncomeCents / 10).coerceAtLeast(5000)
+                val m = Money.parseEurosToCents(monthly) ?: suggested
+                val r = rate.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 15.0) ?: 3.0
+                val fv = Insights.futureValue(m, r, years)
+                val paid = m * 12 * years
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AmountField(monthly, { monthly = it }, label = "Versement mensuel (€), par défaut ${Money.toInput(suggested)}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(rate, { v -> rate = v.filter { it.isDigit() || it == ',' || it == '.' }.take(5) },
+                            label = { Text("Rendement annuel %") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    val choices = listOf(5, 10, 20, 30)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        choices.forEachIndexed { i, y ->
+                            SegmentedButton(years == y, { years = y }, SegmentedButtonDefaults.itemShape(i, choices.size)) { Text("$y ans") }
+                        }
+                    }
+                    Text("${Money.format(m)} par mois pendant $years ans à ${r.toString().replace('.', ',')} % : ${Money.format(fv)}",
+                        style = MaterialTheme.typography.titleMedium)
+                    Text("dont ${Money.format(paid)} versés et ${Money.format(fv - paid)} d'intérêts. Simulation à rendement constant, sans impôts ni inflation : " +
+                        "un livret réglementé est sans risque, les placements en actions rapportent plus en moyenne sur 10 ans et plus, avec un risque de perte.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+}

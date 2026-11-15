@@ -103,6 +103,17 @@ class Repository(private val db: AppDatabase) {
             CategoryEntity(name = "Frais bancaires", kind = app.moneypilot.domain.CategoryKind.EXPENSE, essential = true),
             CategoryEntity(name = "Virements envoyés", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
             CategoryEntity(name = "Virements reçus", kind = app.moneypilot.domain.CategoryKind.INCOME),
+            CategoryEntity(name = "Intérêts et placements", kind = app.moneypilot.domain.CategoryKind.INCOME),
+            CategoryEntity(name = app.moneypilot.domain.Insights.SAVINGS_CATEGORY, kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Retraits d'espèces", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Restaurants et sorties", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Voyages", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Maison et bricolage", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Beauté et bien-être", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Enfants et famille", kind = app.moneypilot.domain.CategoryKind.EXPENSE, essential = true),
+            CategoryEntity(name = "Animaux", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Éducation et formation", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            CategoryEntity(name = "Dons", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
         ).filter { (it.name to it.kind) !in existing }.forEach { db.categories().insert(it) }
     }
 
@@ -291,6 +302,13 @@ class Repository(private val db: AppDatabase) {
         val sum = db.transactions().activeForWallet(walletId).sumOf { it.amountCents }
         val initial = bankBalanceCents - sum
         if (initial != w.initialBalanceCents) db.wallets().update(w.copy(initialBalanceCents = initial))
+    }
+
+    /** Crée les budgets proposés par le coach (sans toucher aux budgets existants). */
+    suspend fun applyBudgetSuggestions(suggestions: Map<Long, Long>): Int {
+        var n = 0
+        suggestions.forEach { (cat, cents) -> if (db.budgets().getForCategory(cat) == null) { setBudget(cat, cents); n++ } }
+        return n
     }
 
     // ---------- Objectifs ----------

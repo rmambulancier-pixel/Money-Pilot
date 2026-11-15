@@ -46,6 +46,7 @@ sealed interface Route {
     data class Recap(val month: YearMonth) : Route
     data object Schedule : Route
     data object Categorize : Route
+    data object Coach : Route
     data object Goals : Route
     data object Wallets : Route
     data object Categories : Route
