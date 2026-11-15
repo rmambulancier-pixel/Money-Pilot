@@ -184,6 +184,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 val sw = savingsWalletId()
                 val savings = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
                 val transfers = repo.autoDetectTransfers() + savings
+                // Solde affiché = solde de la banque (l'historique ne remonte pas à l'ouverture du compte).
+                repo.bankLinksNow().forEach { l -> l.lastBankBalanceCents?.let { repo.alignWalletOnBank(l.walletId, it) } }
                 pendingReviews.value = reviews
                 if (added > 0 || transfers > 0) {
                     toast(buildString {
@@ -211,6 +213,12 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 showNothing -> toast("Aucun doublon trouvé")
             }
         }
+    }
+
+    fun merge(keep: WalletEntity, remove: WalletEntity) = run {
+        val p = mergeWallets(keep.id, remove.id)
+        bankLinksNow().filter { it.walletId == keep.id }.forEach { l -> l.lastBankBalanceCents?.let { alignWalletOnBank(keep.id, it) } }
+        toast("« ${remove.name} » fusionné dans « ${keep.name} » : ${p.dropIds.size} doublon(s) supprimé(s), ${p.moveIds.size} opération(s) déplacée(s)")
     }
 
     fun openReview(session: ImportSession) {

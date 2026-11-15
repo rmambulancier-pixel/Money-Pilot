@@ -143,6 +143,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val daysSinceBackup = if (lastBackupAt == 0L) null else TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - lastBackupAt)
     val hasData = txs.isNotEmpty()
+    val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { QuickInputBar(vm) }
@@ -220,9 +221,23 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             }
         }
 
+        items(merges, key = { "m${it.remove.id}" }) { m ->
+            val bal = FinanceEngine.balances(wallets, txs)
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Portefeuilles en double", style = MaterialTheme.typography.titleSmall)
+                    Text("« ${m.remove.name} » (${Money.format(bal[m.remove.id] ?: 0)}) contient ${m.overlap} opérations déjà présentes dans « ${m.keep.name} » (${Money.format(bal[m.keep.id] ?: 0)}) : le même compte a été importé deux fois.",
+                        style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.material3.Button(onClick = { vm.merge(m.keep, m.remove) }, modifier = Modifier.padding(top = 6.dp)) {
+                        Text("Fusionner")
+                    }
+                }
+            }
+        }
         val savingsCandidates = app.moneypilot.domain.SavingsMoves.candidates(txs)
         val savingsConfigured = settings.savingsWalletId > 0 && wallets.any { it.id == settings.savingsWalletId }
-        if (savingsCandidates.isNotEmpty() && !savingsConfigured) {
+        if (savingsCandidates.isNotEmpty() && !savingsConfigured && merges.isEmpty()) {
             item { SavingsSetupCard(vm, settings, savingsCandidates.size) }
         }
 

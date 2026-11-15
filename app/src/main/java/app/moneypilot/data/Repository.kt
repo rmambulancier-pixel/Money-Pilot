@@ -214,6 +214,46 @@ class Repository(private val db: AppDatabase) {
         return id to n
     }
 
+    /**
+     * Fusionne le portefeuille [removeId] dans [keepId] : opérations déplacées (doublons écartés),
+     * échéances, objectifs et liaisons bancaires réaffectés, puis suppression du portefeuille vidé.
+     * Un virement dont les deux jambes se retrouveraient sur le même portefeuille est supprimé.
+     */
+    suspend fun mergeWallets(keepId: Long, removeId: Long): app.moneypilot.domain.WalletMerge.Plan = db.withTransaction {
+        require(keepId != removeId)
+        val all = db.transactions().getAll()
+        val plan = app.moneypilot.domain.WalletMerge.plan(keepId, removeId, all)
+        // Jambes de virement : une jambe écartée entraîne sa jumelle.
+        val dropGroups = all.filter { it.id in plan.dropIds && it.transferGroupId != null }.mapNotNull { it.transferGroupId }.toSet()
+        val dropIds = plan.dropIds.toSet() + all.filter { it.transferGroupId in dropGroups }.map { it.id }
+        if (dropIds.isNotEmpty()) db.transactions().hardDelete(dropIds.toList())
+        val move = plan.moveIds.filter { it !in dropIds }
+        if (move.isNotEmpty()) db.transactions().moveToWallet(move, keepId)
+        // Virement devenu interne au même portefeuille : il n'a plus de sens.
+        db.transactions().getAll().filter { it.transferGroupId != null }.groupBy { it.transferGroupId }.values
+            .filter { legs -> legs.size == 2 && legs[0].walletId == legs[1].walletId }
+            .forEach { legs -> db.transactions().hardDelete(legs.map { it.id }) }
+        db.rules().getAll().filter { it.walletId == removeId }.forEach { db.rules().update(it.copy(walletId = keepId)) }
+        db.goals().getAll().filter { it.walletId == removeId }.forEach { db.goals().upsert(it.copy(walletId = keepId)) }
+        db.bankLinks().getAll().filter { it.walletId == removeId }.forEach { l ->
+            // Une seule liaison par compte : on garde la plus récente.
+            val dup = db.bankLinks().getAll().firstOrNull { it.walletId == keepId && it.ibanMasked == l.ibanMasked }
+            if (dup != null && dup.validUntilMillis >= l.validUntilMillis) db.bankLinks().delete(l.id)
+            else { dup?.let { db.bankLinks().delete(it.id) }; db.bankLinks().upsert(l.copy(walletId = keepId)) }
+        }
+        if (db.transactions().countForWallet(removeId) == 0) db.wallets().delete(removeId)
+        else db.wallets().getAll().firstOrNull { it.id == removeId }?.let { db.wallets().update(it.copy(archived = true)) }
+        plan
+    }
+
+    /** Aligne le solde affiché d'un portefeuille relié sur le solde comptable annoncé par la banque. */
+    suspend fun alignWalletOnBank(walletId: Long, bankBalanceCents: Long) {
+        val w = db.wallets().getAll().firstOrNull { it.id == walletId } ?: return
+        val sum = db.transactions().activeForWallet(walletId).sumOf { it.amountCents }
+        val initial = bankBalanceCents - sum
+        if (initial != w.initialBalanceCents) db.wallets().update(w.copy(initialBalanceCents = initial))
+    }
+
     // ---------- Objectifs ----------
 
     suspend fun saveGoal(g: GoalEntity) = db.goals().upsert(g)

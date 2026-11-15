@@ -468,7 +468,9 @@ private fun AccountMappingDialog(
     val choices = listOf(Choice(null, "Créer un nouveau portefeuille"), Choice(-1, "Ne pas relier")) +
         wallets.filter { !it.archived }.map { Choice(it.id, it.name) }
     // Renouvellement : un compte déjà relié (même IBAN) retrouve automatiquement son portefeuille.
-    fun previous(a: EnableBankingClient.Account) = existingLinks.firstOrNull { it.ibanMasked == EnableBankingClient.maskIban(a.iban) && a.iban != null }
+    fun previous(a: EnableBankingClient.Account) =
+        existingLinks.firstOrNull { a.iban != null && it.ibanMasked == EnableBankingClient.maskIban(a.iban) }
+            ?: existingLinks.firstOrNull { it.bankName == auth.bankName && a.name != null && it.accountLabel == a.name }
     var mapping by remember { mutableStateOf(session.accounts.associate { it.uid to previous(it)?.walletId }) }
 
     AlertDialog(
@@ -495,7 +497,8 @@ private fun AccountMappingDialog(
                         if (choice == -1L) return@forEach
                         previous(a)?.let { old -> if (old.accountUid != a.uid) deleteBankLink(old.id) }
                         val walletId = choice
-                            ?: saveWallet(WalletEntity(name = (a.name ?: auth.bankName).take(40), type = WalletType.COURANT, initialBalanceCents = 0))
+                            ?: saveWallet(WalletEntity(name = app.moneypilot.domain.WalletMerge.friendlyName(auth.bankName, a.name),
+                                type = WalletType.COURANT, initialBalanceCents = 0))
                         saveBankLink(BankLinkEntity(
                             accountUid = a.uid, walletId = walletId, bankName = auth.bankName,
                             accountLabel = a.name ?: "Compte", ibanMasked = EnableBankingClient.maskIban(a.iban),

@@ -25,6 +25,9 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(list: List<WalletEntity>)
 
+    @Query("DELETE FROM wallets WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query("DELETE FROM wallets")
     suspend fun deleteAll()
 }
@@ -84,6 +87,12 @@ interface TransactionDao {
 
     @Query("DELETE FROM transactions WHERE deleted_at IS NOT NULL")
     suspend fun purgeAllDeleted()
+
+    @Query("UPDATE transactions SET wallet_id = :to WHERE id IN (:ids)")
+    suspend fun moveToWallet(ids: List<Long>, to: Long)
+
+    @Query("DELETE FROM transactions WHERE id IN (:ids)")
+    suspend fun hardDelete(ids: List<Long>)
 
     @Query("UPDATE transactions SET recurring_rule_id = NULL WHERE recurring_rule_id = :ruleId")
     suspend fun detachRule(ruleId: Long)
