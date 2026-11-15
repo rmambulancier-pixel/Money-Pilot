@@ -52,6 +52,13 @@ fun SpendingBarChart(bars: List<StatsEngine.Bar>, modifier: Modifier = Modifier)
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.surfaceVariant
     Column(modifier) {
+        // Montant de chaque barre, en euros arrondis (masqué sur 12 mois : trop serré).
+        if (bars.size <= 7) Row(Modifier.fillMaxWidth()) {
+            bars.forEach { b ->
+                Text(if (b.cents > 0) "${(b.cents + 50) / 100} €" else "", Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
         Canvas(Modifier.fillMaxWidth().height(140.dp)) {
             val n = bars.size.coerceAtLeast(1)
             val slot = size.width / n

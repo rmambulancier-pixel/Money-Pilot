@@ -109,7 +109,7 @@ object StatsEngine {
                 (0 until weeks).map { w ->
                     val from = r.start.plusDays(w * 7L)
                     val to = minOf(from.plusDays(6), r.end)
-                    Bar("S${w + 1}", exp.filter { it.date() in DateRange(from, to) }.sumOf { -it.amountCents }, today in DateRange(from, to))
+                    Bar("${from.dayOfMonth}–${to.dayOfMonth}", exp.filter { it.date() in DateRange(from, to) }.sumOf { -it.amountCents }, today in DateRange(from, to))
                 }
             }
             PeriodType.YEAR -> (1..12).map { m ->

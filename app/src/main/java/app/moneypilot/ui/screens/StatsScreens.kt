@@ -145,6 +145,11 @@ fun StatsScreen(vm: MainViewModel) {
                 }
                 Text("Moyenne ${Money.format(avgPerDay)} par jour", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
+                Text(when (type) {
+                    PeriodType.WEEK -> "Dépenses par jour de la semaine"
+                    PeriodType.MONTH -> "Dépenses par tranche de 7 jours (du 1 au 7, du 8 au 14…). La barre claire est la tranche en cours."
+                    PeriodType.YEAR -> "Dépenses par mois"
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SpendingBarChart(bars)
             }
         }
