@@ -8,8 +8,17 @@ import java.time.LocalDate
 object JointShare {
     data class Part(val who: String, val cents: Long, val count: Int)
 
-    fun jointWallet(wallets: List<WalletEntity>): WalletEntity? =
-        wallets.firstOrNull { !it.archived && (it.name.contains("&") || it.name.contains("joint", ignoreCase = true)) }
+    private fun looksJoint(s: String) = s.contains("&") || s.contains("joint", ignoreCase = true) || s.contains("commun", ignoreCase = true)
+
+    /**
+     * Le compte joint est reconnu à son nom, ou au nom d'origine du compte à la banque
+     * (conservé dans la liaison bancaire, donc insensible à un renommage du portefeuille).
+     */
+    fun jointWallet(wallets: List<WalletEntity>, links: List<app.moneypilot.data.db.BankLinkEntity> = emptyList()): WalletEntity? {
+        val active = wallets.filter { !it.archived }
+        return active.firstOrNull { looksJoint(it.name) }
+            ?: links.firstOrNull { looksJoint(it.accountLabel) }?.let { l -> active.firstOrNull { it.id == l.walletId } }
+    }
 
     fun contributions(txs: List<TransactionEntity>, walletId: Long, r: DateRange): List<Part> =
         txs.filter { it.deletedAt == null && it.walletId == walletId && it.amountCents > 0 && LocalDate.ofEpochDay(it.dateEpochDay) in r }

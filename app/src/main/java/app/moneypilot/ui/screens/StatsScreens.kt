@@ -88,6 +88,7 @@ fun StatsScreen(vm: MainViewModel) {
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
     val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val links by vm.bankLinks.collectAsStateWithLifecycle()
     var type by rememberSaveable { mutableStateOf(PeriodType.MONTH) }
     var anchorDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     val anchor = LocalDate.ofEpochDay(anchorDay)
@@ -176,8 +177,12 @@ fun StatsScreen(vm: MainViewModel) {
                 }
             }
         }
-        val joint = app.moneypilot.domain.JointShare.jointWallet(wallets)
+        val joint = app.moneypilot.domain.JointShare.jointWallet(wallets, links)
         val parts = joint?.let { app.moneypilot.domain.JointShare.contributions(txs, it.id, r) }.orEmpty()
+        if (joint != null && parts.isEmpty()) item {
+            Text("Aucun versement sur « ${joint.name.take(28)} » pendant cette période.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (joint != null && parts.isNotEmpty()) item {
             val total = parts.sumOf { it.cents }
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
