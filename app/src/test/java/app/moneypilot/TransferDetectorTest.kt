@@ -33,4 +33,14 @@ class TransferDetectorTest {
         )
         assertEquals(emptyList<TransferDetector.Pair>(), TransferDetector.detect(txs))
     }
+
+    @Test fun libelles_revolut_personnel_vers_joint() {
+        val txs = listOf(
+            t(1, 1, -50_000, 0, "To MICKAEL LOUIS ROTH & STEPHIE MARIE-ANTOI"),
+            t(2, 2, 50_000, 0, "Mickael Roth From Mickael R"),
+            t(3, 1, -2_000, 0, "To Compte d'épargne"),        // épargne : jamais appariée ici
+            t(4, 2, 2_000, 0, "Mickael Roth From Mickael R"),
+        )
+        assertEquals(listOf(TransferDetector.Pair(1, 2)), TransferDetector.detect(txs))
+    }
 }

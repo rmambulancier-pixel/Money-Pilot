@@ -12,7 +12,8 @@ import kotlin.math.abs
  * - une dépense et un revenu importés, sur deux portefeuilles différents ;
  * - montants exactement opposés ;
  * - dates à 3 jours d'écart au plus ;
- * - LES DEUX libellés contiennent VIR / VIREMENT / TRANSFERT (une dépense par carte n'est jamais un virement) ;
+ * - LES DEUX libellés ressemblent à un virement (VIR, VIREMENT, TRANSFER, « To … », « … From … ») :
+ *   une dépense par carte n'est jamais un virement ;
  * - aucune des deux n'est déjà un virement, liée à une échéance, ou à la corbeille.
  */
 object TransferDetector {
@@ -21,7 +22,10 @@ object TransferDetector {
 
     private fun looksLikeTransfer(label: String): Boolean {
         val f = " ${Text.fold(label)} "
-        return listOf(" VIR ", " VIREMENT", " TRANSFERT", " VIRT ").any { f.contains(it) }
+        if (SavingsMoves.matches(label)) return false // traités à part (portefeuille d'épargne)
+        // Banques françaises (VIR, VIREMENT…) et libellés Revolut (« To X », « Y From X », « Transfer… »).
+        return listOf(" VIR ", " VIREMENT", " TRANSFERT", " VIRT ", " TRANSFER", " FROM ").any { f.contains(it) } ||
+            f.startsWith(" TO ")
     }
 
     fun detect(txs: List<TransactionEntity>, maxDays: Long = 3): List<Pair> {

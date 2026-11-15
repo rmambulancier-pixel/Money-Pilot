@@ -208,8 +208,10 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             val d = repo.trashImportDuplicates()
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
+            val t = repo.autoDetectTransfers()
             when {
-                d > 0 || s > 0 -> toast(listOfNotNull(
+                d > 0 || s > 0 || t > 0 -> toast(listOfNotNull(
+                    if (t > 0) "$t virement(s) entre tes comptes reconnu(s)" else null,
                     if (d > 0) "$d doublon(s) mis à la corbeille" else null,
                     if (s > 0) "$s mouvement(s) d'épargne convertis en virements" else null,
                 ).joinToString(", "))
