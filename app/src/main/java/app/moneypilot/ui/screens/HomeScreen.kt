@@ -208,7 +208,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                     Column(Modifier.padding(12.dp)) {
                         Text("En attente chez la banque : ${waiting.size} opération(s), ${Money.format(waiting.sumOf { it.amountCents }, signed = true)}",
                             style = MaterialTheme.typography.titleSmall)
-                        Text("Pas encore comptées dans les soldes ; elles le seront une fois comptabilisées. Disponible réel estimé : ${Money.format(available + waiting.sumOf { it.amountCents })}",
+                        Text("Le solde affiché suit celui de ta banque, qui les a déjà déduites. Elles ne figurent pas encore dans la liste des opérations ni dans les dépenses du mois : " +
+                            "elles y entreront une fois comptabilisées. Le « sûr à dépenser par jour » en tient déjà compte.",
                             style = MaterialTheme.typography.bodySmall)
                         if (open) waiting.sortedByDescending { it.date }.forEach {
                             Text("• ${it.date.frShort()} ${it.label.take(32)} ${Money.format(it.amountCents, signed = true)}", style = MaterialTheme.typography.bodySmall)
@@ -331,7 +332,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isCurrentMonth) {
-                    val perDay = StatsEngine.safePerDay(forecast.projectedCents, today)
+                    // Les paiements en attente sont déjà dépensés : on les retire du montant sûr.
+                    val perDay = StatsEngine.safePerDay(forecast.projectedCents + pendingOps.values.flatten().sumOf { it.amountCents }, today)
                     val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
