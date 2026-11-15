@@ -31,10 +31,11 @@ object TransferDetector {
     }
 
     private val NOISE = setOf("TO", "FROM", "VIR", "VIREMENT", "VIRT", "TRANSFER", "TRANSFERT", "SEPA", "INST", "DE", "A", "AU", "VERS",
-        "RECU", "EMIS", "PAIEMENT", "ENVOYE", "PAR", "MME", "MR", "MLE", "ET")
+        "RECU", "EMIS", "PAIEMENT", "ENVOYE", "PAR", "MME", "MR", "MLE", "ET",
+        "RECHARGE", "TOP", "GOOGLE", "PAY", "APPLE", "VIA", "SUR")
 
     /** Premier mot significatif du libellé (en pratique : le prénom de l'émetteur ou du bénéficiaire). */
-    private fun firstName(label: String): String? =
+    fun firstName(label: String): String? =
         Text.fold(label).split(' ').firstOrNull { it.length >= 3 && it !in NOISE && it.none { c -> c.isDigit() } }
 
     /** Si les deux libellés nomment quelqu'un, ce doit être la même personne (un versement du conjoint n'est pas un virement interne). */

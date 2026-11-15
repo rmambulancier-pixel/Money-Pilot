@@ -87,6 +87,7 @@ import java.time.format.DateTimeFormatter
 fun StatsScreen(vm: MainViewModel) {
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
     var type by rememberSaveable { mutableStateOf(PeriodType.MONTH) }
     var anchorDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     val anchor = LocalDate.ofEpochDay(anchorDay)
@@ -172,6 +173,24 @@ fun StatsScreen(vm: MainViewModel) {
                         Text("Une catégorie se classe en besoin ou envie dans Plus → Catégories.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+        }
+        val joint = app.moneypilot.domain.JointShare.jointWallet(wallets)
+        val parts = joint?.let { app.moneypilot.domain.JointShare.contributions(txs, it.id, r) }.orEmpty()
+        if (joint != null && parts.isNotEmpty()) item {
+            val total = parts.sumOf { it.cents }
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Qui alimente « ${joint.name.take(28)} »", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    SplitBar(parts.mapIndexed { i, p -> p.cents to CategoryPalette[i % CategoryPalette.size] })
+                    Spacer(Modifier.height(6.dp))
+                    parts.take(5).forEach { p ->
+                        Text("${p.who} : ${Money.format(p.cents)} (${p.cents * 100 / total} %, ${p.count} versement${if (p.count > 1) "s" else ""})",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Total versé sur la période : ${Money.format(total)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

@@ -46,4 +46,17 @@ class AlertsTest {
         val json = BackupFile.json.encodeToString(BackupFile.serializer(), BackupMapper.toFile(c, "0.5.0", 1L))
         assertEquals("7", BackupMapper.toContent(BackupFile.json.decodeFromString(BackupFile.serializer(), json)).settings["savings_wallet_id"])
     }
+
+    @Test fun apports_au_compte_joint() {
+        val w = listOf(WalletEntity(1, "Perso", WalletType.COURANT, 0), WalletEntity(2, "MICKAEL & STEPHIE", WalletType.COURANT, 0))
+        assertEquals(2L, JointShare.jointWallet(w)?.id)
+        fun t(id: Long, a: Long, kind: TxKind, label: String) = TransactionEntity(id, 2, a, kind, null, label, "", today.toEpochDay())
+        val txs = listOf(
+            t(1, 168_200, TxKind.TRANSFER, "Mickael Roth From Mickael R"), t(2, 50_000, TxKind.INCOME, "Virement de : STEPHIE MARIE PONTHIEUX"),
+            t(3, 18_700, TxKind.INCOME, "Paiement envoyé par MME STEPHIE PONTHIEUX"), t(4, 1_000, TxKind.INCOME, "Recharge sur Google Pay via *5852"),
+            t(5, -30_000, TxKind.EXPENSE, "To Guy"),
+        )
+        val p = JointShare.contributions(txs, 2, StatsEngine.range(PeriodType.MONTH, today))
+        assertEquals(listOf("Toi (depuis tes comptes)" to 168_200L, "Stephie" to 68_700L, "Recharges et autres" to 1_000L), p.map { it.who to it.cents })
+    }
 }
