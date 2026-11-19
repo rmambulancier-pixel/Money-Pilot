@@ -57,6 +57,7 @@ fun CoachScreen(vm: MainViewModel) {
     fun toRule(r: Insights.Recurring) = app.moneypilot.data.db.RecurringRuleEntity(
         label = r.label.take(60), kind = app.moneypilot.domain.TxKind.EXPENSE, amountCents = r.monthlyCents, categoryId = r.categoryId,
         walletId = r.walletId, dayOfMonth = r.dayOfMonth, startEpochDay = LocalDate.now().withDayOfMonth(1).toEpochDay())
+    var cancel by remember { mutableStateOf<Triple<String, Long?, Insights.PriceChange?>?>(null) }
     var monthly by rememberSaveable { mutableStateOf("") }
     var years by rememberSaveable { mutableStateOf(10) }
     var rate by rememberSaveable { mutableStateOf("3") }
@@ -158,9 +159,12 @@ fun CoachScreen(vm: MainViewModel) {
                     ListItem(
                         headlineContent = { Text(p.label) },
                         supportingContent = {
-                            Text("${Money.format(p.beforeCents)} → ${Money.format(p.afterCents)} depuis le " +
-                                LocalDate.ofEpochDay(p.dateEpochDay).let { "${it.dayOfMonth}/${it.monthValue}" } +
-                                ". Vérifie le contrat, fais jouer la concurrence ou résilie s'il ne sert plus.")
+                            Column {
+                                Text("${Money.format(p.beforeCents)} → ${Money.format(p.afterCents)} depuis le " +
+                                    LocalDate.ofEpochDay(p.dateEpochDay).let { "${it.dayOfMonth}/${it.monthValue}" } +
+                                    ". Vérifie le contrat, fais jouer la concurrence ou résilie s'il ne sert plus.")
+                                androidx.compose.material3.TextButton(onClick = { cancel = Triple(p.label, p.categoryId, p) }) { Text("Résilier") }
+                            }
                         },
                         trailingContent = {
                             Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
@@ -184,10 +188,14 @@ fun CoachScreen(vm: MainViewModel) {
                         supportingContent = {
                             Column {
                                 Text((r.categoryId?.let { catName[it] } ?: "Sans catégorie") + " · ${Money.format(r.yearlyCents)} par an")
-                                if (r.key in ruleKeys) Text("Échéance suivie", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                else if (r.walletId > 0) androidx.compose.material3.TextButton(onClick = {
-                                    vm.run("Échéance créée") { saveRule(toRule(r)); linkRulesToTransactions() }
-                                }) { Text("Créer l'échéance") }
+                                Row {
+                                    if (r.key in ruleKeys) Text("Échéance suivie", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 12.dp, end = 8.dp))
+                                    else if (r.walletId > 0) androidx.compose.material3.TextButton(onClick = {
+                                        vm.run("Échéance créée") { saveRule(toRule(r)); linkRulesToTransactions() }
+                                    }) { Text("Créer l'échéance") }
+                                    androidx.compose.material3.TextButton(onClick = { cancel = Triple(r.label, r.categoryId, null) }) { Text("Résilier") }
+                                }
                             }
                         },
                         trailingContent = { Text("${Money.format(r.monthlyCents)} / mois") },
@@ -223,4 +231,5 @@ fun CoachScreen(vm: MainViewModel) {
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
+    cancel?.let { (label, catId, change) -> CancellationDialog(label, catId?.let { catName[it] }, change) { cancel = null } }
 }

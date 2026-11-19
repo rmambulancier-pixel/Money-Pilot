@@ -114,7 +114,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             if (app.settings.autoBankSync && bank.isConfigured) {
                 val r = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L) }.getOrNull()
                 added = r?.added ?: 0
-                r?.pending?.let { p -> app.pendingOpsCents = p.values.flatten().sumOf { it.amountCents } }
+                r?.pending?.let { p -> app.bankPending = p }
             }
             val s = repo.snapshot()
             val alerts = Alerts.compute(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis())

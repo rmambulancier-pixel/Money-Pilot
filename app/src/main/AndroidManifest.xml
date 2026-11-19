@@ -10,8 +10,9 @@
     <!-- Alertes : budget dépassé, échéance proche, accès bancaire à renouveler. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Reconnaissance vocale du téléphone (dictée des dépenses). -->
+    <!-- Reconnaissance vocale du téléphone (dictée des dépenses), et ouverture de l'app Revolut depuis le pilote d'épargne. -->
     <queries>
+        <package android:name="com.revolut.revolut" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
@@ -50,6 +51,24 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- La bibliothèque d'IA de Google embarque un envoi de statistiques d'usage (Firebase Data Transport).
+             On retire son point d'envoi : aucune statistique ne part vers Google. Le modèle, lui, tourne sur le téléphone. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+
+        <!-- Paiements en direct : lit les notifications de l'app Revolut, et elles seules (filtre dans le code).
+             Activé uniquement si l'utilisateur l'autorise dans les réglages Android. -->
+        <service
+            android:name=".widget.LiveNotificationService"
+            android:exported="true"
+            android:label="MoneyPilot : paiements en direct"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Widget d'écran d'accueil : calculé localement, aucune connexion. -->
         <receiver

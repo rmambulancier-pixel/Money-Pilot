@@ -230,3 +230,24 @@ interface BankLinkDao {
     @Query("DELETE FROM bank_links")
     suspend fun deleteAll()
 }
+
+@Dao
+interface LiveOpDao {
+    @Query("SELECT * FROM live_ops ORDER BY posted_at DESC LIMIT 60")
+    fun observeRecent(): Flow<List<LiveOpEntity>>
+
+    @Query("SELECT * FROM live_ops WHERE posted_at >= :since ORDER BY posted_at DESC")
+    suspend fun since(since: Long): List<LiveOpEntity>
+
+    @Insert
+    suspend fun insert(op: LiveOpEntity): Long
+
+    @Query("DELETE FROM live_ops WHERE posted_at < :before")
+    suspend fun deleteBefore(before: Long)
+
+    @Query("DELETE FROM live_ops WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM live_ops")
+    suspend fun deleteAll()
+}

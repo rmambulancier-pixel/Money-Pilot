@@ -30,8 +30,8 @@ android {
         applicationId = "app.moneypilot"
         minSdk = 30
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.5.8"
+        versionCode = 24
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -83,6 +83,8 @@ ksp {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
+    // IA générative sur l'appareil (Gemini Nano via AICore) : aucun appel réseau, tout reste sur le téléphone.
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

@@ -123,8 +123,14 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val reviews by vm.pendingReviews.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
     val pendingOps by vm.pendingOps.collectAsStateWithLifecycle()
+    val liveOps by vm.liveOps.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
     val today = LocalDate.now()
+    val liveUncovered = remember(liveOps, txs, pendingOps) { app.moneypilot.domain.LiveOps.uncovered(liveOps, txs, pendingOps.values.flatten(), today) }
+    val forecasts = rememberForecasts(vm)
+    val pilot = remember(wallets, txs, forecasts) { app.moneypilot.domain.SavingsPilot.suggest(wallets, txs, forecasts.householdOrSingle(), today) }
+    var pilotDone by remember { mutableStateOf(settings.savingsPilotDone) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val isCurrentMonth = month == YearMonth.from(today)
 
     val balances = remember(wallets, txs) { FinanceEngine.balances(wallets, txs) }
@@ -162,6 +168,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                             IconButton(onClick = vm::clearChat, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Close, "Effacer", Modifier.size(16.dp)) }
                         }
                         Text(c.answer, style = MaterialTheme.typography.bodyMedium)
+                        if (c.byAi) Text("Réponse de l'IA du téléphone, à partir des totaux de l'app : peut se tromper.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -199,6 +207,25 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                     )
                     androidx.compose.material3.TextButton(enabled = !syncing, onClick = onSyncNow) { Text("Actualiser") }
+                }
+            }
+            if (liveUncovered.isNotEmpty()) item {
+                var open by remember { mutableStateOf(false) }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { open = !open }) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Paiements en direct : ${liveUncovered.size}, ${Money.format(liveUncovered.sumOf { it.amountCents }, signed = true)}",
+                            style = MaterialTheme.typography.titleSmall)
+                        Text("Lus dans les notifications Revolut, pas encore transmis par la banque. Déjà retirés du « sûr à dépenser ».",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (open) liveUncovered.forEach {
+                            Text("• ${it.label.take(32)} ${Money.format(it.amountCents, signed = true)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (!app.moneypilot.widget.LiveNotificationService.isEnabled(ctx) && liveOps.isEmpty()) item {
+                androidx.compose.material3.TextButton(onClick = { vm.push(Route.LiveOps) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text("Activer les paiements en direct (solde à la seconde)")
                 }
             }
             val waiting = pendingOps.values.flatten()
@@ -334,14 +361,65 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isCurrentMonth) {
                     // Les paiements en attente sont déjà dépensés : on les retire du montant sûr.
-                    val perDay = StatsEngine.safePerDay(forecast.projectedCents + pendingOps.values.flatten().sumOf { it.amountCents }, today)
+                    val perDay = StatsEngine.safePerDay(forecast.projectedCents + pendingOps.values.flatten().sumOf { it.amountCents } +
+                        liveUncovered.sumOf { it.amountCents }, today)
                     val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text("Sûr à dépenser par jour", style = MaterialTheme.typography.labelLarge)
                             Text(Money.format(perDay), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("pendant $daysLeft jour${if (daysLeft > 1) "s" else ""}, échéances à venir déduites",
+                            Text("pendant $daysLeft jour${if (daysLeft > 1) "s" else ""}, échéances à venir déduites" +
+                                if (liveUncovered.isNotEmpty()) ", paiements en direct compris" else "",
                                 style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    // Prévision : le compte le plus menacé d'abord.
+                    val worst = forecasts.householdOrSingle()
+                    if (worst != null) {
+                        val risk = worst.firstRisk
+                        val neg = worst.firstNegative
+                        val margin = worst.marginCents?.let { " (précision constatée ± ${Money.format(it)})" } ?: ""
+                        Card(Modifier.fillMaxWidth().clickable { vm.push(Route.Forecast) },
+                            colors = CardDefaults.cardColors(containerColor = if (risk != null && risk.date.isBefore(today.plusDays(31))) MaterialTheme.colorScheme.errorContainer
+                                else MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("Solde prévu", style = MaterialTheme.typography.labelLarge)
+                                Text(when {
+                                    risk != null -> "${worst.wallet.name} : passerait sous zéro vers le ${risk.date.dayOfMonth}/${risk.date.monthValue} (${Money.format(risk.balanceCents)})$margin"
+                                    neg != null -> "${worst.wallet.name} : pourrait frôler zéro vers le ${neg.date.dayOfMonth}/${neg.date.monthValue}$margin"
+                                    else -> "${worst.wallet.name} : au-dessus de zéro sur 60 jours. Point bas ${Money.format(worst.min.balanceCents)} le ${worst.min.date.dayOfMonth}/${worst.min.date.monthValue}$margin"
+                                }, style = MaterialTheme.typography.bodyMedium)
+                                ForecastChart(forecasts, Modifier.padding(top = 6.dp).height(70.dp))
+                            }
+                        }
+                    }
+                    // Pilote d'épargne : le jour de la paie.
+                    if (pilot != null && pilotDone != YearMonth.from(today).toString()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Pilote d'épargne", style = MaterialTheme.typography.labelLarge)
+                                if (pilot.amountCents > 0) {
+                                    Text("Paie reçue (${Money.format(pilot.paydayCents)}). Mets ${Money.format(pilot.amountCents)} de côté maintenant.",
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Text("Même après ce virement, tes comptes courants ne descendraient pas sous ${Money.format(pilot.lowestCents - pilot.amountCents)} " +
+                                        "(point bas prévu le ${pilot.lowestDate.dayOfMonth}/${pilot.lowestDate.monthValue}). Repère : 10 % des revenus, ${Money.format(pilot.targetCents)}." +
+                                        if (pilot.alreadySavedCents > 0) " Déjà versé : ${Money.format(pilot.alreadySavedCents)}." else "",
+                                        style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text(if (pilot.alreadySavedCents > 0) "Épargne du mois faite : ${Money.format(pilot.alreadySavedCents)}. Bravo."
+                                        else "Paie reçue, mais pas d'épargne possible sans risque ce mois-ci : la prévision descend à ${Money.format(pilot.lowestCents)} le ${pilot.lowestDate.dayOfMonth}/${pilot.lowestDate.monthValue}.",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (pilot.amountCents > 0) androidx.compose.material3.Button(onClick = {
+                                        val i = ctx.packageManager.getLaunchIntentForPackage(app.moneypilot.domain.LiveOps.REVOLUT_PACKAGE)
+                                        if (i != null) ctx.startActivity(i) else vm.toast("Application Revolut introuvable")
+                                    }) { Text("Ouvrir Revolut") }
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        settings.savingsPilotDone = YearMonth.from(today).toString(); pilotDone = settings.savingsPilotDone
+                                    }) { Text(if (pilot.amountCents > 0) "C'est fait" else "Compris") }
+                                }
+                            }
                         }
                     }
                 }

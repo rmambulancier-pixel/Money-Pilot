@@ -61,6 +61,9 @@ import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
+import app.moneypilot.ui.screens.ForecastScreen
+import app.moneypilot.ui.screens.LiveOpsScreen
+import app.moneypilot.ui.screens.LocalAiScreen
 import app.moneypilot.ui.screens.BankScreen
 import app.moneypilot.ui.screens.BankWebScreen
 import app.moneypilot.ui.screens.GoalEditorScreen
@@ -213,7 +216,9 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
-            vm.onSynced = { cents -> app.pendingOpsCents = cents; BalanceWidget.refresh(app) }
+            vm.onSynced = { p -> app.bankPending = p; BalanceWidget.refresh(app) }
+            if (vm.pendingOps.value.isEmpty() && app.bankPending.isNotEmpty()) vm.pendingOps.value = app.bankPending
+            vm.ai = app.ai
             vm.cleanup()
         }
         LaunchedEffect(Unit) {
@@ -283,6 +288,9 @@ class MainActivity : FragmentActivity() {
                     Route.Schedule -> ScheduleScreen(vm)
                     Route.Categorize -> CategorizeScreen(vm, bankService, app.settings)
                     Route.Coach -> CoachScreen(vm)
+                    Route.Forecast -> ForecastScreen(vm)
+                    Route.LiveOps -> LiveOpsScreen(vm)
+                    Route.LocalAi -> LocalAiScreen(vm)
                     Route.Goals -> GoalsScreen(vm)
                     is Route.GoalEditor -> GoalEditorScreen(vm, top)
                     is Route.Recap -> RecapScreen(vm, top)

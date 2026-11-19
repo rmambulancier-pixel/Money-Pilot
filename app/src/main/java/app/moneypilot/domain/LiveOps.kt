@@ -1,0 +1,101 @@
+package app.moneypilot.domain
+
+import app.moneypilot.data.db.LiveOpEntity
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.domain.importing.ImportedLine
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Paiements « en direct » : lus dans les notifications de l'application Revolut, sur le téléphone.
+ * Ils servent seulement à tenir le « sûr à dépenser » à jour avant que la banque ne transmette l'opération ;
+ * ils ne deviennent jamais des opérations : la synchro bancaire reste la référence.
+ */
+object LiveOps {
+    const val REVOLUT_PACKAGE = "com.revolut.revolut"
+
+    data class Parsed(val amountCents: Long, val label: String)
+
+    private val AMOUNT = Regex(
+        """(?:(?:€|EUR)\s?([+\-−]?\d{1,3}(?:[   .,]\d{3})*(?:[.,]\d{1,2})?))|(?:([+\-−]?\d{1,3}(?:[   .]\d{3})*(?:[.,]\d{1,2})?)\s?(?:€|EUR))""",
+    )
+    private val IGNORE = listOf("REFUSE", "DECLINED", "ECHOUE", "FAILED", "REJETE", "A CONFIRMER", "CONFIRMEZ", "PLEASE CONFIRM", "CONFIRM YOUR",
+        "AUTORISER", "AUTHORISE", "AUTHORIZE", "3D SECURE",
+        "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE")
+    private val INTERNAL = listOf("EPARGNE", "SAVINGS", "COFFRE", "VAULT", "POCKET", "ROBO", "ENTRE VOS COMPTES", "BETWEEN YOUR ACCOUNTS")
+    private val INCOME = listOf("RECU", "RECEIVED", "VOUS A ENVOYE", "SENT YOU", "REMBOURSEMENT", "REFUND", "REMBOURSE", "VIREMENT ENTRANT",
+        "A ETE CREDITE", "CREDITE", "ARGENT AJOUTE", "MONEY ADDED", "TOP UP", "RECHARGE", "SALAIRE", "PAYMENT FROM", "PAIEMENT DE LA PART")
+    private val MERCHANT_MARKERS = listOf(" chez ", " at ", " à ", " to ", " pour ", " auprès de ", " vers ")
+    private val SENDER_MARKERS = listOf(" de la part de ", " de ", " from ", " par ")
+
+    /** Analyse le texte d'une notification Revolut. Null si ce n'est pas un mouvement d'argent exploitable. */
+    fun parse(title: String?, text: String?): Parsed? {
+        val raw = listOfNotNull(title, text).joinToString(" · ").replace(Regex("\\s+"), " ").trim()
+        if (raw.isEmpty()) return null
+        val f = " ${Text.fold(raw)} "
+        if (IGNORE.any { f.contains(" $it") }) return null
+        if (INTERNAL.any { f.contains(" $it") }) return null
+        val m = AMOUNT.find(raw) ?: return null
+        val num = (m.groupValues[1].ifEmpty { m.groupValues[2] })
+        val negativeSign = num.startsWith("-") || num.startsWith("−")
+        val positiveSign = num.startsWith("+")
+        val cents = amountToCents(num.trimStart('+', '-', '−')) ?: return null
+        if (cents <= 0) return null
+        val income = positiveSign || (!negativeSign && INCOME.any { f.contains(" $it") })
+        return Parsed(if (income) cents else -cents, merchant(title, text, m.value, if (income) SENDER_MARKERS else MERCHANT_MARKERS))
+    }
+
+    private fun amountToCents(s: String): Long? {
+        val t = s.replace(Regex("[   ]"), "")
+        // Le dernier séparateur suivi de 1 ou 2 chiffres est la décimale ; les autres sont des milliers.
+        val dec = Regex("[.,](\\d{1,2})$").find(t)
+        val intPart = (if (dec != null) t.substring(0, dec.range.first) else t).replace(".", "").replace(",", "")
+        val euros = intPart.toLongOrNull() ?: return null
+        val c = dec?.groupValues?.get(1)?.padEnd(2, '0')?.toLong() ?: 0
+        return euros * 100 + c
+    }
+
+    private fun clean(s: String) = s.replace(Regex("[^\\p{L}\\p{N} '&.\\-]"), " ").replace(Regex("\\s+"), " ").trim().trimEnd('.').take(40)
+
+    private fun merchant(title: String?, text: String?, amountText: String, markers: List<String>): String {
+        for (part in listOfNotNull(text, title)) {
+            val body = " $part"
+            for (marker in markers) {
+                val i = body.lowercase().indexOf(marker)
+                if (i >= 0) {
+                    val after = clean(body.substring(i + marker.length).replace(amountText, " ").split('·', '\n', '(', ':').first())
+                        .split(' ').take(4).joinToString(" ")
+                    if (after.length >= 2 && after.any { it.isLetter() }) return after
+                }
+            }
+        }
+        val t = title?.let { clean(it.replace(amountText, " ")) }
+        if (!t.isNullOrBlank() && t.any { it.isLetter() } && !Text.fold(t).startsWith("REVOLUT")) return t
+        return "Paiement Revolut"
+    }
+
+    /** Date locale d'un horodatage. */
+    fun day(millis: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    /**
+     * Paiements en direct pas encore vus par la banque : chacun est rapproché, au plus une fois,
+     * d'une opération comptabilisée ou en attente de même montant datée de la veille à cinq jours après.
+     */
+    fun uncovered(
+        live: List<LiveOpEntity>, txs: List<TransactionEntity>, bankPending: List<ImportedLine>, today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<LiveOpEntity> {
+        val from = today.minusDays(10)
+        val candidates = live.filter { it.parsed && it.amountCents != 0L }.filter { !day(it.postedAt, zone).isBefore(from) }
+        if (candidates.isEmpty()) return emptyList()
+        val pool = (txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER && it.dateEpochDay >= from.minusDays(1).toEpochDay() }
+            .map { it.amountCents to LocalDate.ofEpochDay(it.dateEpochDay) } +
+            bankPending.map { it.amountCents to it.date }).toMutableList()
+        return candidates.sortedBy { it.postedAt }.filter { op ->
+            val d = day(op.postedAt, zone)
+            val i = pool.indexOfFirst { (a, date) -> a == op.amountCents && !date.isBefore(d.minusDays(1)) && !date.isAfter(d.plusDays(5)) }
+            if (i >= 0) { pool.removeAt(i); false } else true
+        }
+    }
+}

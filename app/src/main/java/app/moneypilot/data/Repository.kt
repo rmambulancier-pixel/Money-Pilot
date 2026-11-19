@@ -38,6 +38,21 @@ class Repository(private val db: AppDatabase) {
     val goals = db.goals().observeAll()
     val categoryRules = db.categoryRules().observeAll()
     val bankLinks = db.bankLinks().observeAll()
+    val liveOps = db.liveOps().observeRecent()
+
+    /** Enregistre une notification Revolut lue sur le téléphone (ignorée si la même vient d'arriver : mise à jour de notification). */
+    suspend fun recordLiveOp(raw: String, parsed: app.moneypilot.domain.LiveOps.Parsed?, now: Long = System.currentTimeMillis()): Boolean {
+        val text = raw.take(200)
+        val recent = db.liveOps().since(now - 3 * 60_000L)
+        if (recent.any { it.raw == text }) return false
+        db.liveOps().deleteBefore(now - 30L * 86_400_000)
+        db.liveOps().insert(app.moneypilot.data.db.LiveOpEntity(postedAt = now, amountCents = parsed?.amountCents ?: 0, label = parsed?.label ?: "", raw = text, parsed = parsed != null))
+        return parsed != null
+    }
+
+    suspend fun deleteLiveOp(id: Long) = db.liveOps().delete(id)
+    suspend fun clearLiveOps() = db.liveOps().deleteAll()
+    suspend fun liveOpsSince(since: Long) = db.liveOps().since(since)
 
     fun close() = db.close()
 
@@ -557,6 +572,7 @@ class Repository(private val db: AppDatabase) {
     suspend fun replaceAll(c: BackupContent) = db.withTransaction {
         // Les liaisons bancaires ne sont pas sauvegardées : elles pointeraient vers d'autres portefeuilles.
         db.bankLinks().deleteAll()
+        db.liveOps().deleteAll()
         db.goals().deleteAll()
         db.categoryRules().deleteAll()
         db.transactions().deleteAll()

@@ -19,10 +19,11 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         GoalEntity::class,
         CategoryRuleEntity::class,
         BankLinkEntity::class,
+        LiveOpEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class)],
+    autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wallets(): WalletDao
@@ -33,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun goals(): GoalDao
     abstract fun categoryRules(): CategoryRuleDao
     abstract fun bankLinks(): BankLinkDao
+    abstract fun liveOps(): LiveOpDao
 
     /** Migration 1 → 2 : colonnes et tables ajoutées par Room, puis marquage des catégories « besoin ». */
     class V1toV2 : AutoMigrationSpec {

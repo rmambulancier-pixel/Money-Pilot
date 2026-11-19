@@ -11,6 +11,7 @@ import app.moneypilot.MainActivity
 import app.moneypilot.MoneyPilotApp
 import app.moneypilot.R
 import app.moneypilot.domain.FinanceEngine
+import app.moneypilot.domain.LiveOps
 import app.moneypilot.domain.Money
 import app.moneypilot.domain.StatsEngine
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +62,10 @@ class BalanceWidget : AppWidgetProvider() {
             } else {
                 val s = repo.snapshot()
                 val today = LocalDate.now()
-                val projected = FinanceEngine.forecast(s.transactions, s.rules, YearMonth.from(today)).projectedCents + app.pendingOpsCents
+                val bankPending = app.bankPending.values.flatten()
+                val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
+                val projected = FinanceEngine.forecast(s.transactions, s.rules, YearMonth.from(today)).projectedCents +
+                    bankPending.sumOf { it.amountCents } + live.sumOf { it.amountCents }
                 val perDay = StatsEngine.safePerDay(projected, today)
                 val available = FinanceEngine.availableBalance(s.wallets, s.transactions)
                 val days = YearMonth.from(today).lengthOfMonth() - today.dayOfMonth + 1

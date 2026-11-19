@@ -25,8 +25,11 @@ class MoneyPilotApp : Application() {
     var unlocked = false
     var lastBackgroundAt = 0L
 
-    /** Total des paiements en attente vus à la dernière synchro (mémoire seulement), pour le widget. */
-    @Volatile var pendingOpsCents = 0L
+    /** Paiements en attente chez la banque vus à la dernière synchro, par portefeuille (mémoire seulement). */
+    @Volatile var bankPending: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>> = emptyMap()
+
+    /** IA du téléphone (Gemini Nano), partagée par les écrans. */
+    val ai by lazy { app.moneypilot.data.ai.LocalAi() }
 
     private var repositoryResult: Result<Repository>? = null
 
@@ -111,6 +114,11 @@ class AppSettings(context: Context) {
     var widgetShowAmounts: Boolean
         get() = prefs.getBoolean("widget_show_amounts", true)
         set(v) = prefs.edit().putBoolean("widget_show_amounts", v).apply()
+
+    /** Mois (AAAA-MM) où la proposition du pilote d'épargne a été traitée. */
+    var savingsPilotDone: String
+        get() = prefs.getString("savings_pilot_done", "") ?: ""
+        set(v) = prefs.edit().putString("savings_pilot_done", v).apply()
 
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)

@@ -47,6 +47,9 @@ sealed interface Route {
     data object Schedule : Route
     data object Categorize : Route
     data object Coach : Route
+    data object Forecast : Route
+    data object LiveOps : Route
+    data object LocalAi : Route
     data object Goals : Route
     data object Wallets : Route
     data object Categories : Route
@@ -72,7 +75,7 @@ data class ImportSession(
     val bankBalanceCents: Long? = null,
 )
 
-data class ChatEntry(val question: String, val answer: String, val understood: Boolean)
+data class ChatEntry(val question: String, val answer: String, val understood: Boolean, val byAi: Boolean = false)
 
 class MainViewModel(val repo: Repository) : ViewModel() {
 
@@ -128,6 +131,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (QuestionEngine.isQuestion(t)) {
             val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now()).answer(t)
             chat.value = (listOf(ChatEntry(t, a.text, a.understood)) + chat.value).take(5)
+            if (!a.understood) askAi(t)
             return
         }
         viewModelScope.launch {
@@ -140,6 +144,46 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     }
 
     fun clearChat() { chat.value = emptyList() }
+
+    /** Question que les règles de l'app ne comprennent pas : l'IA du téléphone répond à partir des totaux calculés. */
+    private fun askAi(q: String) {
+        val model = ai ?: return
+        viewModelScope.launch {
+            if (model.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) return@launch
+            replaceAnswer(q, "L'IA du téléphone réfléchit…", true)
+            val ctx = app.moneypilot.domain.AiPrompts.context(wallets.value, categories.value, transactions.value, rules.value, LocalDate.now())
+            val text = try { model.ask(app.moneypilot.domain.AiPrompts.question(ctx, q)) } catch (e: Throwable) { "L'IA du téléphone n'a pas pu répondre (${e.message ?: "erreur"})." }
+            replaceAnswer(q, text.ifBlank { "Pas de réponse de l'IA du téléphone." }, true)
+        }
+    }
+
+    private fun replaceAnswer(q: String, text: String, byAi: Boolean) {
+        chat.value = chat.value.map { if (it.question == q) it.copy(answer = text, understood = true, byAi = byAi) else it }
+    }
+
+    // ---------- IA du téléphone : suggestions de catégories ----------
+    val aiSuggestions = MutableStateFlow<Map<String, String?>>(emptyMap())
+    val aiRunning = MutableStateFlow(false)
+
+    fun aiCategorize(groups: List<Pair<String, String>>, categoryNames: List<String>) {
+        val model = ai ?: return
+        if (aiRunning.value) return
+        viewModelScope.launch {
+            aiRunning.value = true
+            try {
+                if (model.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) { toast("IA du téléphone indisponible : voir Plus → IA du téléphone"); return@launch }
+                for ((key, label) in groups) {
+                    if (aiSuggestions.value.containsKey(key)) continue
+                    val ans = try { model.ask(app.moneypilot.domain.AiPrompts.categorize(label, categoryNames), maxTokens = 12, temperature = 0f) }
+                        catch (e: Throwable) { toast("IA : ${e.message ?: "erreur"}"); break }
+                    aiSuggestions.value = aiSuggestions.value + (key to app.moneypilot.domain.AiPrompts.matchCategory(ans, categoryNames))
+                }
+            } finally { aiRunning.value = false }
+        }
+    }
+
+    // ---------- Paiements en direct ----------
+    val liveOps: StateFlow<List<app.moneypilot.data.db.LiveOpEntity>> = share(repo.liveOps)
 
     // ---------- Synchronisation bancaire automatique ----------
 
@@ -157,8 +201,10 @@ class MainViewModel(val repo: Repository) : ViewModel() {
      */
     /** Portefeuille d'épargne configuré (0 = aucun), fourni par l'activité. */
     var savingsWalletId: () -> Long = { 0L }
-    /** Prévient l'activité après une synchro (total des paiements en attente), pour le widget. */
-    var onSynced: (Long) -> Unit = {}
+    /** Prévient l'activité après une synchro (paiements en attente), pour le widget. */
+    var onSynced: (Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>) -> Unit = {}
+    /** IA du téléphone, fournie par l'activité. */
+    var ai: app.moneypilot.data.ai.LocalAi? = null
 
     fun autoSync(bank: app.moneypilot.data.bank.BankService, force: Boolean = false) {
         if (!bank.isConfigured || syncing.value) return
@@ -168,7 +214,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force)
                 r.errors.forEach { toast(it) }
                 r.pending?.let { pendingOps.value = pendingOps.value + it }
-                onSynced(pendingOps.value.values.flatten().sumOf { it.amountCents })
+                onSynced(pendingOps.value)
                 pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
                 if (r.duplicates > 0) toast("${r.duplicates} doublon(s) d'import mis à la corbeille")
                 if (r.added > 0 || r.transfers > 0) {

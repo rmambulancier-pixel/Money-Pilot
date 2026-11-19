@@ -140,3 +140,19 @@ data class BankLinkEntity(
     @ColumnInfo(name = "last_sync_millis") val lastSyncMillis: Long? = null,
     @ColumnInfo(name = "last_bank_balance_cents") val lastBankBalanceCents: Long? = null,
 )
+
+/**
+ * Paiement lu dans une notification Revolut (sur le téléphone). Ce n'est pas une opération :
+ * il compte seulement dans le « sûr à dépenser » tant que la banque ne l'a pas transmis.
+ * parsed = false : notification non comprise, gardée pour pouvoir améliorer l'analyse (texte visible dans l'app).
+ */
+@Entity(tableName = "live_ops", indices = [Index("posted_at")])
+data class LiveOpEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "posted_at") val postedAt: Long,
+    @ColumnInfo(name = "amount_cents") val amountCents: Long,
+    val label: String,
+    /** Texte de la notification, tronqué. */
+    val raw: String,
+    val parsed: Boolean,
+)

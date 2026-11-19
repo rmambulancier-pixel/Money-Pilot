@@ -44,6 +44,9 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
     var city by remember { mutableStateOf(settings.lookupCity) }
     val eligible = remember(groups) { groups.filter { it.expense && app.moneypilot.data.bank.MerchantLookup.eligible(it.label, it.key) } }
     val catId = remember(cats) { cats.filter { !it.archived }.associate { it.name to it.id } }
+    val aiSug by vm.aiSuggestions.collectAsStateWithLifecycle()
+    val aiRunning by vm.aiRunning.collectAsStateWithLifecycle()
+    val expenseNames = remember(cats) { cats.filter { !it.archived && it.kind == CategoryKind.EXPENSE }.map { it.name } }
 
     Scaffold(topBar = { BackTopBar("À catégoriser", vm::pop) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -65,6 +68,11 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                         androidx.compose.material3.Button(enabled = !running && eligible.isNotEmpty(), onClick = { vm.lookupMerchants(eligible.map { it.key }, city) }) {
                             Text(if (running) "Recherche en cours… ${results.size} / ${eligible.size}" else "Chercher ${eligible.size} commerces sur Internet")
                         }
+                        androidx.compose.material3.Button(enabled = !aiRunning, onClick = {
+                            vm.aiCategorize(groups.filter { it.expense }.take(40).map { it.key to it.label }, expenseNames)
+                        }) {
+                            Text(if (aiRunning) "L'IA du téléphone classe… ${aiSug.size}" else "Proposer avec l'IA du téléphone (rien n'est envoyé)")
+                        }
                         androidx.compose.material3.OutlinedButton(enabled = !syncing, onClick = { vm.rereadMerchantCodes(bank) }) {
                             Text(if (syncing) "Lecture en cours…" else "Relire les codes d'activité depuis la banque")
                         }
@@ -84,6 +92,14 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                                 TextButton(onClick = { vm.run { val n = categorizeGroup(g.ids, g.key, sugId); vm.toast("$n opération(s) classée(s) en ${sug.category}") } }) { Text("Accepter") }
                             } else if (g.expense && results.containsKey(g.key)) {
                                 Text("Introuvable sur Internet", style = MaterialTheme.typography.bodySmall)
+                            }
+                            val ai = if (g.expense) aiSug[g.key] else null
+                            val aiId = ai?.let { catId[it] }
+                            if (ai != null && aiId != null && (sug == null || sugId != aiId)) {
+                                Text("IA du téléphone : $ai", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { vm.run { val n = categorizeGroup(g.ids, g.key, aiId); vm.toast("$n opération(s) classée(s) en $ai") } }) { Text("Accepter") }
+                            } else if (g.expense && aiSug.containsKey(g.key) && ai == null) {
+                                Text("IA : pas sûre", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     },

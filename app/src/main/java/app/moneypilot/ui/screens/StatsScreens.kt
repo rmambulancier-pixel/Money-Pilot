@@ -78,6 +78,7 @@ import app.moneypilot.ui.components.fr
 import app.moneypilot.ui.theme.expenseColor
 import app.moneypilot.ui.theme.incomeColor
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -285,6 +286,10 @@ fun RecapScreen(vm: MainViewModel, route: Route.Recap) {
             "Besoins ${Money.format(r.needsWants.needsCents)}, envies ${Money.format(r.needsWants.wantsCents)}."))
     }
     var page by rememberSaveable(route.month.toString()) { mutableStateOf(0) }
+    var aiText by remember(route.month) { mutableStateOf<String?>(null) }
+    val aiScope = androidx.compose.runtime.rememberCoroutineScope()
+    val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { BackTopBar("Bilan de ${route.month.fr().lowercase()}", vm::pop) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
@@ -304,6 +309,20 @@ fun RecapScreen(vm: MainViewModel, route: Route.Recap) {
             Text(s.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Text(s.body, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(16.dp))
+            if (aiText != null) Text(aiText!!, style = MaterialTheme.typography.bodyMedium)
+            else if (vm.ai != null) TextButton(onClick = {
+                aiText = "L'IA du téléphone rédige…"
+                aiScope.launch {
+                    val ai = vm.ai!!
+                    aiText = if (ai.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) "IA du téléphone indisponible : voir Plus → IA du téléphone."
+                    else try {
+                        val end = route.month.atEndOfMonth().let { if (it.isAfter(LocalDate.now())) LocalDate.now() else it }
+                        ai.ask(app.moneypilot.domain.AiPrompts.monthReview(app.moneypilot.domain.AiPrompts.context(wallets, cats, txs, rules, end), route.month), maxTokens = 250)
+                            .ifBlank { "Pas de réponse." } + "\n(Rédigé par l'IA du téléphone : les chiffres des cartes font foi.)"
+                    } catch (e: Throwable) { "Erreur de l'IA : ${e.message}" }
+                }
+            }) { Text("Faire rédiger le bilan par l'IA du téléphone") }
             Spacer(Modifier.weight(1f))
             Text("${r.operationCount} opérations ce mois-ci.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -95,12 +95,15 @@ fun MoreScreen(vm: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { SectionTitle("Suivi") }
         item { MoreItem("Coach", "Score, priorités, abonnements, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) } }
+        item { MoreItem("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) } }
         item { MoreItem("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) } }
         item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
         item { SectionTitle("Banque") }
+        item { MoreItem("Paiements en direct", "Lire les notifications Revolut pour un solde à la seconde", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.LiveOps) } }
         item { MoreItem("Connexion bancaire", "Synchroniser via Enable Banking (DSP2)", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.Bank) } }
         item { MoreItem("Importer un relevé", "Fichier OFX ou CSV, sans connexion", app.moneypilot.ui.components.MpIcons.Upload) { vm.push(Route.Import) } }
         item { SectionTitle("Données") }
+        item { MoreItem("IA du téléphone", "Gemini Nano, sur l'appareil : questions, catégories, bilan", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) } }
         item { MoreItem("Portefeuilles", "Comptes, espèces, épargne", Icons.Filled.AccountBox) { vm.push(Route.Wallets) } }
         item { MoreItem("Catégories", "Besoins ou envies, règles apprises", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) } }
         item { MoreItem("À catégoriser", "Classer les opérations par marchand", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categorize) } }
