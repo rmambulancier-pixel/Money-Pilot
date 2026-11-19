@@ -21,6 +21,66 @@ object Insights {
         val yearlyCents get() = monthlyCents * 12
     }
 
+    /** Entrées et sorties d'un mois complet (sorties hors épargne et investissements). */
+    data class MonthFlow(val month: YearMonth, val incomeCents: Long, val expenseCents: Long, val investedCents: Long) {
+        val netCents get() = incomeCents - expenseCents
+    }
+
+    /** Prélèvement régulier dont le montant vient d'augmenter. */
+    data class PriceChange(val key: String, val label: String, val categoryId: Long?, val beforeCents: Long, val afterCents: Long, val dateEpochDay: Long) {
+        val pct get() = ((afterCents - beforeCents) * 100 / beforeCents).toInt()
+        val yearlyExtraCents get() = (afterCents - beforeCents) * 12
+    }
+
+    private val FR = java.util.Locale.FRENCH
+    fun monthName(m: YearMonth): String = m.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, FR)
+
+    /** « octobre 2026 » ou « août à octobre 2026 » (« décembre 2025 à février 2026 » si l'année change). */
+    fun periodLabel(months: List<YearMonth>): String {
+        if (months.isEmpty()) return ""
+        val a = months.min(); val b = months.max()
+        return when {
+            a == b -> "${monthName(a)} ${a.year}"
+            a.year == b.year -> "${monthName(a)} à ${monthName(b)} ${b.year}"
+            else -> "${monthName(a)} ${a.year} à ${monthName(b)} ${b.year}"
+        }
+    }
+
+    /** Catégories où une hausse de prix d'un prélèvement régulier est significative même si le montant varie un peu. */
+    private val CONTRACT_CATEGORIES = setOf("Télécom et abonnements", "Assurances", "Logement", "Énergie", "Crédits", "Frais bancaires", "Enfants et famille")
+
+    /**
+     * Hausses de prix : dernier paiement mensuel plus cher que le prix habituel.
+     * Le prix habituel doit être stable : identique au centime sur les paiements précédents (et pas un montant rond),
+     * ou à 3 % près pour un contrat (assurance, forfait, énergie…). Ça écarte les courses et le carburant.
+     */
+    fun priceIncreases(txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate): List<PriceChange> {
+        val from = YearMonth.from(today).minusMonths(8).atDay(1).toEpochDay()
+        val contract = cats.filter { it.name in CONTRACT_CATEGORIES }.map { it.id }.toSet()
+        return txs.filter { it.deletedAt == null && it.kind == TxKind.EXPENSE && it.dateEpochDay >= from && it.dateEpochDay <= today.toEpochDay() }
+            .groupBy { Text.merchantKey(it.label) }
+            .mapNotNull { (k, all) ->
+                if (k.length < 3) return@mapNotNull null
+                val l = all.sortedBy { it.dateEpochDay }
+                val months = l.map { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.distinct().size
+                if (months < 3 || l.size > months * 3 / 2) return@mapNotNull null
+                val last = l.last()
+                if (today.toEpochDay() - last.dateEpochDay > 40) return@mapNotNull null
+                val lastYm = YearMonth.from(LocalDate.ofEpochDay(last.dateEpochDay))
+                val prev = l.filter { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) < lastYm }.takeLast(3).map { -it.amountCents }
+                if (prev.size < 2) return@mapNotNull null
+                val before = prev.sorted()[prev.size / 2]
+                val after = -last.amountCents
+                if (before < 100) return@mapNotNull null
+                // Montant rond (50,00 €) répété : souvent un plein ou un retrait, pas un prix. Accepté seulement pour un contrat.
+                val identical = prev.size >= 3 && prev.all { it == before } && (before % 100 != 0L || last.categoryId in contract)
+                val stableContract = last.categoryId in contract && prev.all { abs(it - before) * 100 <= before * 3 }
+                if (!identical && !stableContract) return@mapNotNull null
+                if (after * 100 < before * 104 || after - before < 50 || after > before * 3) return@mapNotNull null
+                PriceChange(k, last.label, last.categoryId, before, after, last.dateEpochDay)
+            }.sortedByDescending { it.yearlyExtraCents }
+    }
+
     data class Health(
         val months: Int,
         val avgIncomeCents: Long,
@@ -32,7 +92,10 @@ object Insights {
         val savingsBalanceCents: Long,
         val emergencyMonths: Double?,
         val score: Int,
+        /** Détail des mois analysés, du plus ancien au plus récent. */
+        val monthly: List<MonthFlow> = emptyList(),
     ) {
+        val period get() = periodLabel(monthly.map { it.month })
         val avgSavedCents get() = avgIncomeCents - avgExpenseCents
         val savingsRatePct: Int? get() = if (avgIncomeCents <= 0) null else (avgSavedCents * 100 / avgIncomeCents).toInt()
         val needsPct: Int? get() = if (avgIncomeCents <= 0) null else (avgNeedsCents * 100 / avgIncomeCents).toInt()
@@ -44,6 +107,7 @@ object Insights {
     data class Report(
         val health: Health,
         val recurring: List<Recurring>,
+        val priceIncreases: List<PriceChange>,
         val advice: List<Advice>,
         /** Catégorie → budget mensuel proposé (catégories sans budget). */
         val budgetSuggestions: Map<Long, Long>,
@@ -91,9 +155,12 @@ object Insights {
         val essential = cats.filter { it.essential }.map { it.id }.toSet()
         var income = 0L; var needs = 0L; var wants = 0L; var invested = 0L; var uncategorized = 0L
         val byCat = HashMap<Long, Long>()
+        val flows = months.associateWith { LongArray(3) }
         inMonths.forEach { t ->
-            if (t.kind == TxKind.INCOME) { income += t.amountCents; return@forEach }
+            val f = flows.getValue(YearMonth.from(LocalDate.ofEpochDay(t.dateEpochDay)))
+            if (t.kind == TxKind.INCOME) { income += t.amountCents; f[0] += t.amountCents; return@forEach }
             val a = -t.amountCents
+            if (t.categoryId != null && t.categoryId == investId) f[2] += a else f[1] += a
             when {
                 t.categoryId != null && t.categoryId == investId -> invested += a
                 t.categoryId != null && t.categoryId in essential -> needs += a
@@ -116,7 +183,8 @@ object Insights {
                 ((emergency ?: 0.0).coerceIn(0.0, 3.0) * 10).toInt() +
                 (when { needsPct <= 50 -> 15; needsPct <= 60 -> 10; needsPct <= 70 -> 5; else -> 0 }) +
                 (if (status.isEmpty()) 0 else 15 * status.count { !it.exceeded } / status.size)
-        val health = Health(months.size, avgIncome, avgExpense, avgNeeds, wants / n, invested / n, savings, emergency, score)
+        val health = Health(months.size, avgIncome, avgExpense, avgNeeds, wants / n, invested / n, savings, emergency, score,
+            flows.entries.sortedBy { it.key }.map { (m, f) -> MonthFlow(m, f[0], f[1], f[2]) })
 
         val rec = recurring(txs, today)
         val name = cats.associate { it.id to it.name }
@@ -126,8 +194,12 @@ object Insights {
 
         val advice = buildList {
             if (months.isEmpty()) { add(Advice("Pas encore assez d'historique", "Il faut au moins un mois complet d'opérations pour des conseils fiables. Importe un relevé ou relie ta banque.")); return@buildList }
-            if (avgExpense > avgIncome) add(Advice("Tu dépenses plus que tu ne gagnes",
-                "En moyenne ${Money.format(avgExpense - avgIncome)} de trop par mois sur ${months.size} mois. C'est la priorité absolue : rien d'autre ne compte tant que ce chiffre n'est pas repassé à zéro."))
+            val detail = health.monthly.joinToString(", ") { "${monthName(it.month)} ${Money.format(it.netCents, signed = true)}" }
+            val gap = avgExpense - avgIncome
+            // Un écart de moins de 2 % des revenus, c'est l'équilibre : le conseil « te payer en premier » s'en charge.
+            if (gap > 0 && gap * 50 > avgIncome) add(Advice("Tu dépenses plus que tu ne gagnes",
+                "Sur ${health.period}, ${Money.format(gap)} de trop par mois en moyenne ($detail). " +
+                    "Le mois en cours n'est pas compté. C'est la priorité : rien d'autre ne compte tant que ce chiffre n'est pas repassé à zéro."))
             when {
                 emergency == null || emergency < 1 -> add(Advice("Constituer un matelas de sécurité",
                     "Objectif n°1 : un mois de dépenses essentielles de côté, soit ${Money.format(avgNeeds)}. Ensuite, viser trois mois (${Money.format(avgNeeds * 3)}). Tu as ${Money.format(savings)} en épargne."))
@@ -154,6 +226,6 @@ object Insights {
             if (budgets.isEmpty() && suggestions.isNotEmpty()) add(Advice("Fixer des budgets",
                 "Aucun budget n'est défini. Le bouton ci-dessous en propose à partir de ta moyenne des derniers mois ; baisse-les ensuite progressivement."))
         }
-        return Report(health, rec, advice, suggestions)
+        return Report(health, rec, priceIncreases(txs, cats, today), advice, suggestions)
     }
 }

@@ -1,5 +1,6 @@
 package app.moneypilot.data.bank
 
+import app.moneypilot.widget.BalanceWidget
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -111,7 +112,9 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             var added = 0
             val bank = BankService(app)
             if (app.settings.autoBankSync && bank.isConfigured) {
-                added = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L).added }.getOrDefault(0)
+                val r = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L) }.getOrNull()
+                added = r?.added ?: 0
+                r?.pending?.let { p -> app.pendingOpsCents = p.values.flatten().sumOf { it.amountCents } }
             }
             val s = repo.snapshot()
             val alerts = Alerts.compute(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis())
@@ -120,6 +123,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             // Une même liste d'alertes n'est notifiée qu'une fois par jour.
             if (added > 0 || (alerts.isNotEmpty() && signature != app.settings.lastAlertSignature)) Notifier.notify(app, lines)
             app.settings.lastAlertSignature = signature
+            BalanceWidget.refresh(app)
             Result.success()
         } catch (e: Exception) {
             Result.success()

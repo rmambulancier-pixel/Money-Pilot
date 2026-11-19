@@ -157,6 +157,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
      */
     /** Portefeuille d'épargne configuré (0 = aucun), fourni par l'activité. */
     var savingsWalletId: () -> Long = { 0L }
+    /** Prévient l'activité après une synchro (total des paiements en attente), pour le widget. */
+    var onSynced: (Long) -> Unit = {}
 
     fun autoSync(bank: app.moneypilot.data.bank.BankService, force: Boolean = false) {
         if (!bank.isConfigured || syncing.value) return
@@ -166,6 +168,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force)
                 r.errors.forEach { toast(it) }
                 r.pending?.let { pendingOps.value = pendingOps.value + it }
+                onSynced(pendingOps.value.values.flatten().sumOf { it.amountCents })
                 pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
                 if (r.duplicates > 0) toast("${r.duplicates} doublon(s) d'import mis à la corbeille")
                 if (r.added > 0 || r.transfers > 0) {

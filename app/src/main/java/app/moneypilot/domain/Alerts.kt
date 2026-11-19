@@ -29,6 +29,9 @@ object Alerts {
         if (f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
             out += "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer ce mois (${Money.format(f.pendingExpenseCents)})"
         }
+        Insights.priceIncreases(txs, cats, today).filter { today.toEpochDay() - it.dateEpochDay <= 31 }.forEach {
+            out += "Hausse de prix : ${it.label} passe de ${Money.format(it.beforeCents)} à ${Money.format(it.afterCents)} (+${it.pct} %, ${Money.format(it.yearlyExtraCents)} de plus par an)"
+        }
         links.filter { it.validUntilMillis - nowMillis < 7L * 86_400_000 }.map { it.bankName }.distinct()
             .forEach { out += "Accès bancaire $it à renouveler" }
         return out

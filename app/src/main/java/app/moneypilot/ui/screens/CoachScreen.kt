@@ -70,7 +70,8 @@ fun CoachScreen(vm: MainViewModel) {
                         Text("${h.score} / 100", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         LinearProgressIndicator(progress = { h.score / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text(if (h.months == 0) "Pas encore de mois complet à analyser."
-                            else "Calculé sur ${h.months} mois complet(s) : taux d'épargne (40 pts), matelas de sécurité (30), poids des charges essentielles (15), budgets tenus (15).",
+                            else "Calculé sur ${h.period}, les derniers mois complets : le mois en cours n'est pas compté. " +
+                                "Barème : taux d'épargne (40 pts), matelas de sécurité (30), poids des charges essentielles (15), budgets tenus (15).",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -80,6 +81,22 @@ fun CoachScreen(vm: MainViewModel) {
                     Text("Par mois en moyenne : ${Money.format(h.avgIncomeCents)} de revenus, ${Money.format(h.avgExpenseCents)} de dépenses, " +
                         "${Money.format(h.avgSavedCents, signed = true)} de côté" + (h.savingsRatePct?.let { " ($it %)" } ?: "") +
                         if (h.avgInvestedCents > 0) ", dont ${Money.format(h.avgInvestedCents)} investis." else ".")
+                    Text("Mois par mois", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                    h.monthly.forEach { f ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Insights.monthName(f.month).replaceFirstChar { it.uppercase() } + " ${f.month.year}", style = MaterialTheme.typography.bodyMedium)
+                                Text("Entrées ${Money.format(f.incomeCents)} · sorties ${Money.format(f.expenseCents)}" +
+                                    if (f.investedCents > 0) " · épargné ${Money.format(f.investedCents)}" else "",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(Money.format(f.netCents, signed = true), fontWeight = FontWeight.SemiBold,
+                                color = if (f.netCents < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Text("Les virements entre tes comptes ne sont comptés ni en entrée ni en sortie. Les versements reçus d'autres personnes (conjoint, remboursements) sont des entrées. " +
+                        "Si un mois paraît faux, cherche une grosse opération mal classée dans Opérations.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Matelas de sécurité : ${Money.format(h.savingsBalanceCents)}" +
                         (h.emergencyMonths?.let { ", soit ${"%.1f".format(it).replace('.', ',')} mois de dépenses essentielles." } ?: "."))
                     if (h.needsPct != null) {
@@ -133,6 +150,25 @@ fun CoachScreen(vm: MainViewModel) {
                             Text(c.advice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+            }
+            if (rep.priceIncreases.isNotEmpty()) {
+                item { SectionTitle("Hausses de prix") }
+                items(rep.priceIncreases, key = { "p-" + it.key }) { p ->
+                    ListItem(
+                        headlineContent = { Text(p.label) },
+                        supportingContent = {
+                            Text("${Money.format(p.beforeCents)} → ${Money.format(p.afterCents)} depuis le " +
+                                LocalDate.ofEpochDay(p.dateEpochDay).let { "${it.dayOfMonth}/${it.monthValue}" } +
+                                ". Vérifie le contrat, fais jouer la concurrence ou résilie s'il ne sert plus.")
+                        },
+                        trailingContent = {
+                            Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                                Text("+${p.pct} %", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                                Text("${Money.format(p.yearlyExtraCents)} / an", style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                    )
                 }
             }
             if (rep.recurring.isNotEmpty()) {

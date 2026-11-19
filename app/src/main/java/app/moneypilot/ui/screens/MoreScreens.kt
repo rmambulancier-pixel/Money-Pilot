@@ -554,6 +554,8 @@ fun SecurityScreen(
 ) {
     var lock by remember { mutableStateOf(settings.lockEnabled) }
     var secure by remember { mutableStateOf(settings.secureScreen) }
+    var widgetAmounts by remember { mutableStateOf(settings.widgetShowAmounts) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var delay by remember { mutableStateOf(settings.relockDelaySeconds) }
     var wipeStep by remember { mutableStateOf(0) }
     var wipeText by remember { mutableStateOf("") }
@@ -588,6 +590,14 @@ fun SecurityScreen(
                     Text("Bloque les captures d'écran et l'aperçu dans les applications récentes", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(secure, { secure = it; settings.secureScreen = it; onSecureScreenChanged(it) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Montants dans le widget")
+                    Text("Le widget d'écran d'accueil n'est pas protégé par le verrouillage : désactive pour afficher « •••• € »",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(widgetAmounts, { widgetAmounts = it; settings.widgetShowAmounts = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
             }
             HorizontalDivider()
             Text("Zone de danger", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)

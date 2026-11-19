@@ -1,5 +1,6 @@
 package app.moneypilot
 
+import app.moneypilot.widget.BalanceWidget
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -146,6 +147,8 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations && !authInProgress) app.lastBackgroundAt = SystemClock.elapsedRealtime()
+        // En quittant l'app, le widget reprend les derniers chiffres.
+        if (!isChangingConfigurations) BalanceWidget.refresh(this)
     }
 
     private fun deviceSecure(): Boolean =
@@ -210,6 +213,7 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
+            vm.onSynced = { cents -> app.pendingOpsCents = cents; BalanceWidget.refresh(app) }
             vm.cleanup()
         }
         LaunchedEffect(Unit) {

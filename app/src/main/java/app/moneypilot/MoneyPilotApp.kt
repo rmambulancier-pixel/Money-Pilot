@@ -25,6 +25,9 @@ class MoneyPilotApp : Application() {
     var unlocked = false
     var lastBackgroundAt = 0L
 
+    /** Total des paiements en attente vus à la dernière synchro (mémoire seulement), pour le widget. */
+    @Volatile var pendingOpsCents = 0L
+
     private var repositoryResult: Result<Repository>? = null
 
     /**
@@ -103,6 +106,11 @@ class AppSettings(context: Context) {
         m["lookup_city"]?.let { lookupCity = it }
         m["auto_bank_sync"]?.let { autoBankSync = it == "true" }
     }
+
+    /** Le widget affiche les montants ; sinon « •••• € » (l'écran d'accueil n'est pas protégé par le verrouillage). */
+    var widgetShowAmounts: Boolean
+        get() = prefs.getBoolean("widget_show_amounts", true)
+        set(v) = prefs.edit().putBoolean("widget_show_amounts", v).apply()
 
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)

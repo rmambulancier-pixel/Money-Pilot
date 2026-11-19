@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MoneyPilot</string>
+    <string name="widget_loading">Calcul en cours…</string>
+    <string name="widget_description">Sûr à dépenser par jour et disponible, calculés sur le téléphone</string>
 </resources>

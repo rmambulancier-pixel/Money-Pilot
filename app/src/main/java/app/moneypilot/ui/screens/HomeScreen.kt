@@ -322,6 +322,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                     Spacer(Modifier.padding(4.dp))
                     Column {
                         Text("Coach : santé financière ${coach.health.score} / 100", style = MaterialTheme.typography.titleSmall)
+                        if (coach.health.months > 0) Text("Sur ${coach.health.period}, hors mois en cours", style = MaterialTheme.typography.bodySmall)
                         coach.advice.firstOrNull()?.let { Text("Priorité : ${it.title}", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
