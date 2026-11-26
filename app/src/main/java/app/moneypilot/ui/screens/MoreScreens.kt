@@ -96,6 +96,8 @@ fun MoreScreen(vm: MainViewModel) {
         item { SectionTitle("Suivi") }
         item { MoreItem("Coach", "Score, priorités, abonnements, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) } }
         item { MoreItem("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) } }
+        item { MoreItem("Abonnements", "Total mensuel, doublons, résiliation", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Subscriptions) } }
+        item { MoreItem("Proches", "Versé et reçu avec chacun : famille, enfants", Icons.Filled.AccountBox) { vm.push(Route.People) } }
         item { MoreItem("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) } }
         item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
         item { SectionTitle("Banque") }

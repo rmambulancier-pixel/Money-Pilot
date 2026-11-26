@@ -84,6 +84,29 @@ object Insights {
             }.sortedByDescending { it.yearlyExtraCents }
     }
 
+    /** Épargne d'un mois : ce qui est entré sur les comptes d'épargne et ce qui en est ressorti. */
+    data class SavingsMonth(val month: YearMonth, val inCents: Long, val outCents: Long, val withdrawals: Int) {
+        val keptCents get() = inCents - outCents
+    }
+
+    fun savingsFlows(wallets: List<WalletEntity>, txs: List<TransactionEntity>, today: LocalDate, months: Int = 6): List<SavingsMonth> {
+        val ids = wallets.filter { it.type == WalletType.EPARGNE && !it.archived }.map { it.id }.toSet()
+        if (ids.isEmpty()) return emptyList()
+        val cur = YearMonth.from(today)
+        return (months - 1 downTo 0).map { cur.minusMonths(it.toLong()) }.map { m ->
+            val l = txs.filter { it.deletedAt == null && it.walletId in ids && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == m }
+            SavingsMonth(m, l.filter { it.amountCents > 0 }.sumOf { it.amountCents }, l.filter { it.amountCents < 0 }.sumOf { -it.amountCents },
+                l.count { it.amountCents < 0 })
+        }.filter { it.inCents > 0 || it.outCents > 0 }
+    }
+
+    /** Retraits de l'épargne sur les 7 derniers jours : (nombre, total). */
+    fun recentWithdrawals(wallets: List<WalletEntity>, txs: List<TransactionEntity>, today: LocalDate): kotlin.Pair<Int, Long> {
+        val ids = wallets.filter { it.type == WalletType.EPARGNE && !it.archived }.map { it.id }.toSet()
+        val l = txs.filter { it.deletedAt == null && it.walletId in ids && it.amountCents < 0 && today.toEpochDay() - it.dateEpochDay in 0..6 }
+        return l.size to l.sumOf { -it.amountCents }
+    }
+
     data class Health(
         val months: Int,
         val avgIncomeCents: Long,

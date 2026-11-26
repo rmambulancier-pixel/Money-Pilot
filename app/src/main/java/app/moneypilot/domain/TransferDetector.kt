@@ -65,4 +65,31 @@ object TransferDetector {
         }
         return out
     }
+
+    /**
+     * Réparation : un virement interne dont la moitié reçue nomme quelqu'un d'autre que l'émetteur
+     * (« Stephie … From Stephie P » apparié à « Mickael … To … ») alors qu'un revenu du même jour, même montant,
+     * même compte, nomme bien l'émetteur (« Mickael Roth From Mickael R ») : les deux ont été inversés.
+     * Renvoie (moitié reçue à rendre en revenu, revenu à mettre dans le virement).
+     */
+    fun swapRepairs(txs: List<TransactionEntity>): List<kotlin.Pair<Long, Long>> {
+        val active = txs.filter { it.deletedAt == null }
+        val incomes = active.filter { it.kind == TxKind.INCOME && it.recurringRuleId == null }.toMutableList()
+        val out = mutableListOf<kotlin.Pair<Long, Long>>()
+        active.filter { it.kind == TxKind.TRANSFER && it.transferGroupId != null }.groupBy { it.transferGroupId }.values.forEach { legs ->
+            if (legs.size != 2) return@forEach
+            val debit = legs.firstOrNull { it.amountCents < 0 } ?: return@forEach
+            val credit = legs.firstOrNull { it.amountCents > 0 } ?: return@forEach
+            val who = firstName(debit.label) ?: return@forEach
+            val got = firstName(credit.label) ?: return@forEach
+            if (who == got) return@forEach
+            val swap = incomes.firstOrNull {
+                it.walletId == credit.walletId && it.amountCents == credit.amountCents && abs(it.dateEpochDay - credit.dateEpochDay) <= 3 &&
+                    firstName(it.label) == who
+            } ?: return@forEach
+            incomes.remove(swap)
+            out += credit.id to swap.id
+        }
+        return out
+    }
 }

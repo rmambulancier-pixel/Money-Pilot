@@ -111,6 +111,30 @@ fun CoachScreen(vm: MainViewModel) {
                     }
                 }
             }
+            val flows = Insights.savingsFlows(wallets, txs, LocalDate.now())
+            if (flows.isNotEmpty()) {
+                item { SectionTitle("Ton épargne : ce qui reste vraiment") }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        flows.forEach { f ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(Insights.monthName(f.month).replaceFirstChar { it.uppercase() } + " ${f.month.year}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Mis de côté ${Money.format(f.inCents)} · repris ${Money.format(f.outCents)} (${f.withdrawals} fois)",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(Money.format(f.keptCents, signed = true), fontWeight = FontWeight.SemiBold,
+                                    color = if (f.keptCents <= 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        val kept = flows.sumOf { it.keptCents }; val put = flows.sumOf { it.inCents }
+                        Text(if (put > 0 && kept * 10 < put) "Sur ${flows.size} mois, ${Money.format(put)} mis de côté mais seulement ${Money.format(kept)} gardés. " +
+                            "Les arrondis ne servent que si l'argent y reste : fixe-toi une règle (pas de retrait avant le 25, par exemple) ou bloque un montant dans un coffre séparé."
+                            else "Sur ${flows.size} mois : ${Money.format(kept, signed = true)} gardés sur ${Money.format(put)} mis de côté.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item { SectionTitle("Priorités, dans l'ordre") }
             items(rep.advice) { a ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {

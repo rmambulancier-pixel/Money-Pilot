@@ -314,6 +314,22 @@ class Repository(private val db: AppDatabase) {
     }
 
     /** Détection automatique après un import bancaire. Retourne le nombre de virements reconnus. */
+    /** Corrige les virements internes appariés avec le versement d'une autre personne (voir TransferDetector.swapRepairs). */
+    suspend fun repairSwappedTransfers(): Int = db.withTransaction {
+        val all = db.transactions().getAll()
+        val pairs = app.moneypilot.domain.TransferDetector.swapRepairs(all)
+        if (pairs.isEmpty()) return@withTransaction 0
+        val cat = categorizer()
+        val now = System.currentTimeMillis()
+        pairs.forEach { (legId, incomeId) ->
+            val leg = all.first { it.id == legId }
+            val inc = all.first { it.id == incomeId }
+            db.transactions().update(inc.copy(kind = TxKind.TRANSFER, categoryId = null, transferGroupId = leg.transferGroupId, updatedAt = now))
+            db.transactions().update(leg.copy(kind = TxKind.INCOME, transferGroupId = null, categoryId = cat.guess(leg.label, false), updatedAt = now))
+        }
+        pairs.size
+    }
+
     suspend fun autoDetectTransfers(): Int {
         val pairs = app.moneypilot.domain.TransferDetector.detect(db.transactions().getAll())
         pairs.forEach { convertPairToTransfer(it.debitId, it.creditId) }

@@ -62,6 +62,8 @@ import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
 import app.moneypilot.ui.screens.ForecastScreen
+import app.moneypilot.ui.screens.PeopleScreen
+import app.moneypilot.ui.screens.SubscriptionsScreen
 import app.moneypilot.ui.screens.LiveOpsScreen
 import app.moneypilot.ui.screens.LocalAiScreen
 import app.moneypilot.ui.screens.BankScreen
@@ -289,6 +291,8 @@ class MainActivity : FragmentActivity() {
                     Route.Categorize -> CategorizeScreen(vm, bankService, app.settings)
                     Route.Coach -> CoachScreen(vm)
                     Route.Forecast -> ForecastScreen(vm)
+                    Route.Subscriptions -> SubscriptionsScreen(vm)
+                    Route.People -> PeopleScreen(vm)
                     Route.LiveOps -> LiveOpsScreen(vm)
                     Route.LocalAi -> LocalAiScreen(vm)
                     Route.Goals -> GoalsScreen(vm)

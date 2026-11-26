@@ -36,6 +36,12 @@ object Alerts {
         Projection.household(wallets, txs, rules, today, 30)?.firstRisk?.let {
             out += "Prévision : tes comptes courants passeraient sous zéro vers le ${it.date.dayOfMonth}/${it.date.monthValue} (${Money.format(it.balanceCents)} au total)"
         }
+                Insights.recentWithdrawals(wallets, txs, today).let { (n, total) ->
+            if (n >= 3 && total >= 1_000) out += "Épargne : $n retraits cette semaine (${Money.format(total)}). Ce qui ressort aussitôt n'est pas de l'épargne."
+        }
+        Subscriptions.detect(txs, cats, today).newCharges.filter { it.sameServiceAs != null && today.toEpochDay() - it.date.toEpochDay() <= 10 }.forEach {
+            out += "Nouveau prélèvement ${it.label.take(30)} (${Money.format(it.amountCents)}) en plus de l'abonnement ${it.sameServiceAs!!.label.take(24)} : deux abonnements ?"
+        }
                 links.filter { it.validUntilMillis - nowMillis < 7L * 86_400_000 }.map { it.bankName }.distinct()
             .forEach { out += "Accès bancaire $it à renouveler" }
         return out

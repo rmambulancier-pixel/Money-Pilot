@@ -115,6 +115,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("widget_show_amounts", true)
         set(v) = prefs.edit().putBoolean("widget_show_amounts", v).apply()
 
+    /** Dernier mois (AAAA-MM) dont le bilan a été envoyé en notification. */
+    var lastRecapMonth: String
+        get() = prefs.getString("last_recap_month", "") ?: ""
+        set(v) = prefs.edit().putString("last_recap_month", v).apply()
+
     /** Mois (AAAA-MM) où la proposition du pilote d'épargne a été traitée. */
     var savingsPilotDone: String
         get() = prefs.getString("savings_pilot_done", "") ?: ""

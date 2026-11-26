@@ -48,6 +48,8 @@ sealed interface Route {
     data object Categorize : Route
     data object Coach : Route
     data object Forecast : Route
+    data object Subscriptions : Route
+    data object People : Route
     data object LiveOps : Route
     data object LocalAi : Route
     data object Goals : Route
@@ -241,6 +243,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
             val t = repo.autoDetectTransfers()
+            repo.repairSwappedTransfers()
             repo.linkRulesToTransactions()
             when {
                 d > 0 || s > 0 || t > 0 -> toast(listOfNotNull(

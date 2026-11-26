@@ -19,6 +19,8 @@ import app.moneypilot.data.Repository
 import app.moneypilot.domain.Alerts
 import app.moneypilot.domain.importing.ImportPlanner
 import kotlinx.coroutines.sync.Mutex
+import app.moneypilot.domain.Insights
+import app.moneypilot.domain.MonthlyRecap
 import java.time.LocalDate
 
 /** Synchronisation bancaire : même code pour l'écran et pour le contrôle en arrière-plan. */
@@ -85,21 +87,21 @@ object Notifier {
     fun allowed(ctx: Context) =
         Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun notify(ctx: Context, lines: List<String>) {
+    fun notify(ctx: Context, lines: List<String>, id: Int = 1, title: String? = null) {
         if (lines.isEmpty() || !allowed(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alertes MoneyPilot", NotificationManager.IMPORTANCE_DEFAULT))
         val pi = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(if (lines.size == 1) "MoneyPilot" else "MoneyPilot : ${lines.size} points à surveiller")
+            .setContentTitle(title ?: if (lines.size == 1) "MoneyPilot" else "MoneyPilot : ${lines.size} points à surveiller")
             .setContentText(lines.first())
             .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setContentIntent(pi).setAutoCancel(true)
             // Sur l'écran verrouillé, le détail (montants) est masqué.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()
-        nm.notify(1, n)
+        nm.notify(id, n)
     }
 }
 
@@ -123,6 +125,14 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             // Une même liste d'alertes n'est notifiée qu'une fois par jour.
             if (added > 0 || (alerts.isNotEmpty() && signature != app.settings.lastAlertSignature)) Notifier.notify(app, lines)
             app.settings.lastAlertSignature = signature
+            // Bilan du mois écoulé, une fois, dans les premiers jours du mois.
+            val today = LocalDate.now()
+            val prev = java.time.YearMonth.from(today).minusMonths(1)
+            if (today.dayOfMonth <= 3 && app.settings.lastRecapMonth != prev.toString()) {
+                val lines = MonthlyRecap.lines(s.wallets, s.categories, s.transactions, s.budgets, prev, today)
+                if (lines.isNotEmpty()) Notifier.notify(app, lines, id = 2, title = "Bilan de ${Insights.monthName(prev)}")
+                app.settings.lastRecapMonth = prev.toString()
+            }
             BalanceWidget.refresh(app)
             Result.success()
         } catch (e: Exception) {
