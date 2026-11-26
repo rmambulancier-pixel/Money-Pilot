@@ -160,7 +160,8 @@ fun CoachScreen(vm: MainViewModel) {
                         headlineContent = { Text(p.label) },
                         supportingContent = {
                             Column {
-                                Text("${Money.format(p.beforeCents)} → ${Money.format(p.afterCents)} depuis le " +
+                                Text(if (p.duplicate) "${Money.format(p.beforeCents)} et ${Money.format(p.afterCents)} prélevés à moins de 3 semaines d'écart : sans doute deux abonnements actifs. Garde le bon, résilie l'autre."
+                                    else "${Money.format(p.beforeCents)} → ${Money.format(p.afterCents)} depuis le " +
                                     LocalDate.ofEpochDay(p.dateEpochDay).let { "${it.dayOfMonth}/${it.monthValue}" } +
                                     ". Vérifie le contrat, fais jouer la concurrence ou résilie s'il ne sert plus.")
                                 androidx.compose.material3.TextButton(onClick = { cancel = Triple(p.label, p.categoryId, p) }) { Text("Résilier") }

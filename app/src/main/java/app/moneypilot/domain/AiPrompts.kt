@@ -43,7 +43,7 @@ object AiPrompts {
         if (merchants.isNotEmpty()) sb.append("30 derniers jours, principaux commerces : $merchants\n")
         val rec = Insights.recurring(txs, today).take(10)
         if (rec.isNotEmpty()) sb.append("Dépenses mensuelles régulières : ").append(rec.joinToString(", ") { "${it.label.take(30)} ${m(it.monthlyCents)}" }).append('\n')
-        val up = FinanceEngine.upcoming(rules, txs, today, limit = 6)
+        val up = FinanceEngine.upcoming(rules, txs, today, limit = 6, hideMissed = true)
         if (up.isNotEmpty()) sb.append("Échéances à venir : ").append(up.joinToString(", ") { "${it.rule.label} ${m(it.rule.amountCents)} le ${it.date}" }).append('\n')
         return sb.toString()
     }

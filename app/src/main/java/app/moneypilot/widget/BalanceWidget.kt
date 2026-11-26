@@ -64,7 +64,7 @@ class BalanceWidget : AppWidgetProvider() {
                 val today = LocalDate.now()
                 val bankPending = app.bankPending.values.flatten()
                 val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
-                val projected = FinanceEngine.forecast(s.transactions, s.rules, YearMonth.from(today)).projectedCents +
+                val projected = FinanceEngine.forecast(s.transactions, s.rules, YearMonth.from(today), today).projectedCents +
                     bankPending.sumOf { it.amountCents } + live.sumOf { it.amountCents }
                 val perDay = StatsEngine.safePerDay(projected, today)
                 val available = FinanceEngine.availableBalance(s.wallets, s.transactions)

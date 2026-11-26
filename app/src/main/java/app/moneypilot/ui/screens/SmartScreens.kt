@@ -77,12 +77,17 @@ fun rememberForecasts(vm: MainViewModel): List<Projection.WalletForecast> {
         val today = LocalDate.now()
         val byWallet = pending.mapValues { (_, l) -> l.sumOf { it.amountCents } }.toMutableMap()
         // Les paiements en direct ne disent pas de quel compte ils sortent : on les impute au compte qui porte le plus de dépenses carte.
-        val uncovered = LiveOps.uncovered(live, txs, pending.values.flatten(), today).sumOf { it.amountCents }
-        if (uncovered != 0L) {
+        val uncovered = LiveOps.uncovered(live, txs, pending.values.flatten(), today)
+        if (uncovered.isNotEmpty()) {
             val main = txs.filter { it.deletedAt == null && it.amountCents < 0 && it.dateEpochDay >= today.minusDays(90).toEpochDay() }
                 .groupingBy { it.walletId }.eachCount().filterKeys { id -> wallets.any { it.id == id && it.type == app.moneypilot.domain.WalletType.COURANT } }
                 .maxByOrNull { it.value }?.key
-            if (main != null) byWallet[main] = (byWallet[main] ?: 0L) + uncovered
+            val joint = app.moneypilot.domain.JointShare.jointWallet(wallets)?.id
+            // La notification dit parfois de quel compte sort le paiement (« Compte joint · … »).
+            uncovered.forEach { op ->
+                val w = if (LiveOps.isJointHint(LiveOps.splitAccount(op.label).first) && joint != null) joint else main
+                if (w != null) byWallet[w] = (byWallet[w] ?: 0L) + op.amountCents
+            }
         }
         val perWallet = Projection.forecast(wallets, txs, rules, today, 60, byWallet)
         val household = if (perWallet.size >= 2) Projection.household(wallets, txs, rules, today, 60, byWallet.values.sum()) else null

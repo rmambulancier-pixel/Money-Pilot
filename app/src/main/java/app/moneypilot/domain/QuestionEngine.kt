@@ -165,7 +165,7 @@ class QuestionEngine(
     }
 
     private fun leftToLive(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today))
+        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today), today)
         return Answer(
             "Reste à vivre constaté : ${Money.format(f.realCents)}. En comptant les échéances restantes du mois " +
                 "(${Money.format(f.pendingExpenseCents)} à payer, ${Money.format(f.pendingIncomeCents)} à recevoir) : ${Money.format(f.projectedCents)}.",
@@ -174,7 +174,7 @@ class QuestionEngine(
     }
 
     private fun safePerDay(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today))
+        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today), today)
         val perDay = StatsEngine.safePerDay(f.projectedCents, today)
         val daysLeft = YearMonth.from(today).lengthOfMonth() - today.dayOfMonth + 1
         return if (f.projectedCents <= 0) Answer("Ton reste à vivre prévu est de ${Money.format(f.projectedCents)} : rien de sûr à dépenser d'ici la fin du mois.", true)
@@ -207,7 +207,7 @@ class QuestionEngine(
     }
 
     private fun upcoming(): Answer {
-        val up = FinanceEngine.upcoming(rules, txs, today, limit = 6)
+        val up = FinanceEngine.upcoming(rules, txs, today, limit = 6, hideMissed = true)
         if (up.isEmpty()) return Answer("Aucune échéance à venir. Ajoute loyer, abonnements ou crédits dans Échéances.", true)
         return Answer("Prochaines échéances :\n" + up.joinToString("\n") {
             "• ${it.date.dayOfMonth}/${it.date.monthValue} ${it.rule.label} : ${Money.format(it.signedAmountCents, signed = true)}"

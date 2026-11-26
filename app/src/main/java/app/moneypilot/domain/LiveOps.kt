@@ -15,14 +15,29 @@ import java.time.ZoneId
 object LiveOps {
     const val REVOLUT_PACKAGE = "com.revolut.revolut"
 
-    data class Parsed(val amountCents: Long, val label: String)
+    /** account : compte indiqué dans la notification (« Compte joint »), sinon null. */
+    data class Parsed(val amountCents: Long, val label: String, val account: String? = null)
+
+    private val ACCOUNT_PREFIX = Regex("""^\s*(compte joint|joint account|compte commun|compte personnel|compte principal|main account|personal account)\s*[·:\-–]?\s*""", RegexOption.IGNORE_CASE)
+
+    /** Compte cité en tête de la notification, et libellé sans ce préfixe. */
+    fun splitAccount(label: String): Pair<String?, String> {
+        val m = ACCOUNT_PREFIX.find(label) ?: return null to label
+        val rest = label.substring(m.range.last + 1).trim()
+        return m.groupValues[1].lowercase() to rest.ifEmpty { "Paiement Revolut" }
+    }
+
+    fun isJointHint(account: String?) = account != null && (account.contains("joint") || account.contains("commun"))
 
     private val AMOUNT = Regex(
         """(?:(?:€|EUR)\s?([+\-−]?\d{1,3}(?:[   .,]\d{3})*(?:[.,]\d{1,2})?))|(?:([+\-−]?\d{1,3}(?:[   .]\d{3})*(?:[.,]\d{1,2})?)\s?(?:€|EUR))""",
     )
     private val IGNORE = listOf("REFUSE", "DECLINED", "ECHOUE", "FAILED", "REJETE", "A CONFIRMER", "CONFIRMEZ", "PLEASE CONFIRM", "CONFIRM YOUR",
         "AUTORISER", "AUTHORISE", "AUTHORIZE", "3D SECURE",
-        "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE")
+        "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE",
+        // Alertes de solde et règles d'arrondi : un montant y figure, mais ce n'est pas un mouvement.
+        "SOLDE INFERIEUR", "SOLDE BAS", "SOLDE EST", "VOTRE SOLDE", "NOUVEAU SOLDE", "LOW BALANCE", "BALANCE IS", "BALANCE BELOW", "YOUR BALANCE",
+        "CHAQUE DEPENSE", "CHAQUE ACHAT", "ARRONDI", "ROUND UP", "ROUNDUP", "SPARE CHANGE", "EVERY PURCHASE", "EVERY PAYMENT")
     private val INTERNAL = listOf("EPARGNE", "SAVINGS", "COFFRE", "VAULT", "POCKET", "ROBO", "ENTRE VOS COMPTES", "BETWEEN YOUR ACCOUNTS")
     private val INCOME = listOf("RECU", "RECEIVED", "VOUS A ENVOYE", "SENT YOU", "REMBOURSEMENT", "REFUND", "REMBOURSE", "VIREMENT ENTRANT",
         "A ETE CREDITE", "CREDITE", "ARGENT AJOUTE", "MONEY ADDED", "TOP UP", "RECHARGE", "SALAIRE", "PAYMENT FROM", "PAIEMENT DE LA PART")
@@ -43,7 +58,9 @@ object LiveOps {
         val cents = amountToCents(num.trimStart('+', '-', '−')) ?: return null
         if (cents <= 0) return null
         val income = positiveSign || (!negativeSign && INCOME.any { f.contains(" $it") })
-        return Parsed(if (income) cents else -cents, merchant(title, text, m.value, if (income) SENDER_MARKERS else MERCHANT_MARKERS))
+        val accountInRaw = ACCOUNT_PREFIX.find(raw)?.groupValues?.get(1)?.lowercase()
+        val (acc, label) = splitAccount(merchant(title, text, m.value, if (income) SENDER_MARKERS else MERCHANT_MARKERS))
+        return Parsed(if (income) cents else -cents, label, acc ?: accountInRaw)
     }
 
     private fun amountToCents(s: String): Long? {
@@ -79,8 +96,9 @@ object LiveOps {
     fun day(millis: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 
     /**
-     * Paiements en direct pas encore vus par la banque : chacun est rapproché, au plus une fois,
-     * d'une opération comptabilisée ou en attente de même montant datée de la veille à cinq jours après.
+     * Paiements en direct pas encore vus par la banque. Chacun est rapproché, au plus une fois, d'une opération
+     * comptabilisée ou en attente : même montant, de trois jours avant à cinq jours après ; à défaut, même commerçant
+     * dans les trois jours, quel que soit le montant (une station-service bloque 150 € puis débite le plein réel).
      */
     fun uncovered(
         live: List<LiveOpEntity>, txs: List<TransactionEntity>, bankPending: List<ImportedLine>, today: LocalDate,
@@ -89,12 +107,20 @@ object LiveOps {
         val from = today.minusDays(10)
         val candidates = live.filter { it.parsed && it.amountCents != 0L }.filter { !day(it.postedAt, zone).isBefore(from) }
         if (candidates.isEmpty()) return emptyList()
-        val pool = (txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER && it.dateEpochDay >= from.minusDays(1).toEpochDay() }
-            .map { it.amountCents to LocalDate.ofEpochDay(it.dateEpochDay) } +
-            bankPending.map { it.amountCents to it.date }).toMutableList()
+        data class Seen(val amount: Long, val date: LocalDate, val label: String)
+        val pool = (txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER && it.dateEpochDay >= from.minusDays(3).toEpochDay() }
+            .map { Seen(it.amountCents, LocalDate.ofEpochDay(it.dateEpochDay), it.label) } +
+            bankPending.map { Seen(it.amountCents, it.date, it.label) }).toMutableList()
+        fun words(s: String) = Text.fold(s).split(' ').filter { it.length >= 4 && it.none(Char::isDigit) }.toSet()
         return candidates.sortedBy { it.postedAt }.filter { op ->
             val d = day(op.postedAt, zone)
-            val i = pool.indexOfFirst { (a, date) -> a == op.amountCents && !date.isBefore(d.minusDays(1)) && !date.isAfter(d.plusDays(5)) }
+            var i = pool.indexOfFirst { it.amount == op.amountCents && !it.date.isBefore(d.minusDays(3)) && !it.date.isAfter(d.plusDays(5)) }
+            if (i < 0) {
+                val w = words(splitAccount(op.label).second)
+                if (w.isNotEmpty()) i = pool.indexOfFirst { p ->
+                    (p.amount < 0) == (op.amountCents < 0) && !p.date.isBefore(d.minusDays(1)) && !p.date.isAfter(d.plusDays(3)) && words(p.label).any { it in w }
+                }
+            }
             if (i >= 0) { pool.removeAt(i); false } else true
         }
     }

@@ -164,7 +164,7 @@ fun ScheduleScreen(vm: MainViewModel) {
     var paying by remember { mutableStateOf<FinanceEngine.Occurrence?>(null) }
 
     val occ = remember(rules, txs, month) { FinanceEngine.occurrences(rules, txs, month) }
-    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month) }
+    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month, java.time.LocalDate.now()) }
 
     Scaffold(
         topBar = { BackTopBar("Échéances", vm::pop) },

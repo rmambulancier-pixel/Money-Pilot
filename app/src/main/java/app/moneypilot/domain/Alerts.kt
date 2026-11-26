@@ -21,16 +21,17 @@ object Alerts {
         FinanceEngine.budgetStatuses(budgets, txs, month).filter { it.exceeded }.forEach {
             out += "Budget ${name[it.categoryId] ?: "?"} dépassé de ${Money.format(-it.remainingCents)}"
         }
-        FinanceEngine.upcoming(rules, txs, today, limit = 30)
+        FinanceEngine.upcoming(rules, txs, today, limit = 30, hideMissed = true)
             .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(2)) }
             .forEach { out += "${it.rule.label} : ${Money.format(it.rule.amountCents)} le ${it.date.dayOfMonth}/${it.date.monthValue}" }
-        val f = FinanceEngine.forecast(txs, rules, month)
+        val f = FinanceEngine.forecast(txs, rules, month, today)
         val available = FinanceEngine.availableBalance(wallets, txs)
         if (f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
             out += "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer ce mois (${Money.format(f.pendingExpenseCents)})"
         }
         Insights.priceIncreases(txs, cats, today).filter { today.toEpochDay() - it.dateEpochDay <= 31 }.forEach {
-            out += "Hausse de prix : ${it.label} passe de ${Money.format(it.beforeCents)} à ${Money.format(it.afterCents)} (+${it.pct} %, ${Money.format(it.yearlyExtraCents)} de plus par an)"
+            out += if (it.duplicate) "Deux prélèvements ${it.label} en moins de 3 semaines (${Money.format(it.beforeCents)} et ${Money.format(it.afterCents)}) : deux abonnements actifs ?"
+                else "Hausse de prix : ${it.label} passe de ${Money.format(it.beforeCents)} à ${Money.format(it.afterCents)} (+${it.pct} %, ${Money.format(it.yearlyExtraCents)} de plus par an)"
         }
         Projection.household(wallets, txs, rules, today, 30)?.firstRisk?.let {
             out += "Prévision : tes comptes courants passeraient sous zéro vers le ${it.date.dayOfMonth}/${it.date.monthValue} (${Money.format(it.balanceCents)} au total)"

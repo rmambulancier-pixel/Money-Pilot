@@ -27,7 +27,9 @@ object Insights {
     }
 
     /** Prélèvement régulier dont le montant vient d'augmenter. */
-    data class PriceChange(val key: String, val label: String, val categoryId: Long?, val beforeCents: Long, val afterCents: Long, val dateEpochDay: Long) {
+    /** duplicate : l'ancien prix est encore prélevé à côté du nouveau, c'est sans doute un second abonnement. */
+    data class PriceChange(val key: String, val label: String, val categoryId: Long?, val beforeCents: Long, val afterCents: Long, val dateEpochDay: Long,
+        val duplicate: Boolean = false) {
         val pct get() = ((afterCents - beforeCents) * 100 / beforeCents).toInt()
         val yearlyExtraCents get() = (afterCents - beforeCents) * 12
     }
@@ -77,7 +79,8 @@ object Insights {
                 val stableContract = last.categoryId in contract && prev.all { abs(it - before) * 100 <= before * 3 }
                 if (!identical && !stableContract) return@mapNotNull null
                 if (after * 100 < before * 104 || after - before < 50 || after > before * 3) return@mapNotNull null
-                PriceChange(k, last.label, last.categoryId, before, after, last.dateEpochDay)
+                val dup = l.any { it !== last && abs(-it.amountCents - before) * 100 <= before * 3 && abs(it.dateEpochDay - last.dateEpochDay) <= 20 }
+                PriceChange(k, last.label, last.categoryId, before, after, last.dateEpochDay, dup)
             }.sortedByDescending { it.yearlyExtraCents }
     }
 

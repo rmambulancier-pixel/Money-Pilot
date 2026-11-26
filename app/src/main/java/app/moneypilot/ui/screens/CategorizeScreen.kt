@@ -38,6 +38,7 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
     val cats by vm.categories.collectAsStateWithLifecycle()
     val groups = remember(txs) { Uncategorized.groups(txs) }
     var picking by remember { mutableStateOf<Uncategorized.Group?>(null) }
+    var recat by remember { mutableStateOf<List<app.moneypilot.data.Repository.Recat>?>(null) }
     val results by vm.lookupResults.collectAsStateWithLifecycle()
     val running by vm.lookupRunning.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
@@ -72,6 +73,9 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                             vm.aiCategorize(groups.filter { it.expense }.take(40).map { it.key to it.label }, expenseNames)
                         }) {
                             Text(if (aiRunning) "L'IA du téléphone classe… ${aiSug.size}" else "Proposer avec l'IA du téléphone (rien n'est envoyé)")
+                        }
+                        androidx.compose.material3.OutlinedButton(onClick = { vm.run { val p = previewRecategorize(); if (p.isEmpty()) vm.toast("Rien à changer : tout l'historique suit déjà le classement actuel") else recat = p } }) {
+                            Text("Revoir le classement de tout l'historique")
                         }
                         androidx.compose.material3.OutlinedButton(enabled = !syncing, onClick = { vm.rereadMerchantCodes(bank) }) {
                             Text(if (syncing) "Lecture en cours…" else "Relire les codes d'activité depuis la banque")
@@ -108,6 +112,27 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
                 )
             }
         }
+    }
+    recat?.let { list ->
+        val names = cats.associate { it.id to it.name }
+        val total = list.sumOf { it.ids.size }
+        AlertDialog(
+            onDismissRequest = { recat = null },
+            title = { Text("$total opération(s) changeraient de catégorie") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Les choix que tu as faits à la main restent tels quels (ils sont prioritaires). Voici ce qui bougerait :",
+                        style = MaterialTheme.typography.bodySmall)
+                    list.take(25).forEach { c ->
+                        Text("• ${c.ids.size} × ${c.example.take(28)} : ${c.fromId?.let { names[it] } ?: "sans catégorie"} → ${names[c.toId]}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (list.size > 25) Text("… et ${list.size - 25} autre(s) groupe(s).", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { val l = list; recat = null; vm.run { val n = applyRecategorize(l); vm.toast("$n opération(s) reclassée(s)") } }) { Text("Appliquer") } },
+            dismissButton = { TextButton(onClick = { recat = null }) { Text("Annuler") } },
+        )
     }
     picking?.let { g ->
         val options = cats.filter { !it.archived && it.kind == (if (g.expense) CategoryKind.EXPENSE else CategoryKind.INCOME) }

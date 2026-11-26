@@ -234,7 +234,9 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         viewModelScope.launch {
             repo.ensureDefaultCategories()
             repo.trashZeroAmount()
+            repo.fixCategoryKinds()
             repo.recategorizeUncategorized()
+            repo.reparseLiveOps()
             val d = repo.trashImportDuplicates()
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0

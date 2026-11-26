@@ -46,8 +46,21 @@ class Repository(private val db: AppDatabase) {
         val recent = db.liveOps().since(now - 3 * 60_000L)
         if (recent.any { it.raw == text }) return false
         db.liveOps().deleteBefore(now - 30L * 86_400_000)
-        db.liveOps().insert(app.moneypilot.data.db.LiveOpEntity(postedAt = now, amountCents = parsed?.amountCents ?: 0, label = parsed?.label ?: "", raw = text, parsed = parsed != null))
+        val label = parsed?.let { (it.account?.let { a -> a.replaceFirstChar { c -> c.uppercase() } + " · " } ?: "") + it.label } ?: ""
+        db.liveOps().insert(app.moneypilot.data.db.LiveOpEntity(postedAt = now, amountCents = parsed?.amountCents ?: 0, label = label, raw = text, parsed = parsed != null))
         return parsed != null
+    }
+
+    /** Relit les notifications déjà enregistrées avec l'analyse à jour (corrige les erreurs des versions précédentes). */
+    suspend fun reparseLiveOps(): Int {
+        var n = 0
+        db.liveOps().getAll().forEach { op ->
+            val p = app.moneypilot.domain.LiveOps.parse(op.raw, null)
+            val amount = p?.amountCents ?: 0
+            val label = p?.let { (it.account?.let { a -> a.replaceFirstChar { c -> c.uppercase() } + " · " } ?: "") + it.label } ?: ""
+            if (amount != op.amountCents || (p != null) != op.parsed || label != op.label) { db.liveOps().updateParse(op.id, amount, label, p != null); n++ }
+        }
+        return n
     }
 
     suspend fun deleteLiveOp(id: Long) = db.liveOps().delete(id)
@@ -178,9 +191,45 @@ class Repository(private val db: AppDatabase) {
         n
     }
 
+    /** Une dépense rangée dans une catégorie de revenu (ou l'inverse) perd sa catégorie, puis est reclassée. */
+    suspend fun fixCategoryKinds(): Int = db.withTransaction {
+        val kind = db.categories().getAll().associate { it.id to it.kind }
+        val now = System.currentTimeMillis()
+        var n = 0
+        db.transactions().getAll().filter { it.deletedAt == null && it.categoryId != null && it.kind != TxKind.TRANSFER }.forEach { t ->
+            val k = kind[t.categoryId] ?: return@forEach
+            val ok = (k == app.moneypilot.domain.CategoryKind.EXPENSE) == (t.kind == TxKind.EXPENSE)
+            if (!ok) { db.transactions().update(t.copy(categoryId = null, updatedAt = now)); n++ }
+        }
+        n
+    }
+
+    data class Recat(val ids: List<Long>, val fromId: Long?, val toId: Long, val example: String)
+
+    /**
+     * Ce que changerait le classement automatique actuel sur tout l'historique. Les choix faits à la main
+     * sont des règles apprises, prioritaires : ils restent tels quels.
+     */
+    suspend fun previewRecategorize(): List<Recat> {
+        val cat = categorizer()
+        return db.transactions().getAll().filter { it.deletedAt == null && it.kind != TxKind.TRANSFER }
+            .mapNotNull { t -> cat.guess(t.label, t.kind == TxKind.EXPENSE)?.takeIf { it != t.categoryId }?.let { Triple(t, t.categoryId, it) } }
+            .groupBy { it.second to it.third }
+            .map { (k, l) -> Recat(l.map { it.first.id }, k.first, k.second, l.first().first.label) }
+            .sortedByDescending { it.ids.size }
+    }
+
+    suspend fun applyRecategorize(changes: List<Recat>): Int = db.withTransaction {
+        val now = System.currentTimeMillis()
+        var n = 0
+        changes.forEach { c -> c.ids.forEach { id -> db.transactions().getById(id)?.let { db.transactions().update(it.copy(categoryId = c.toId, updatedAt = now)); n++ } } }
+        n
+    }
+
     suspend fun categorizer(): Categorizer {
         val cats = db.categories().getAll().filter { !it.archived }
-        return Categorizer(cats.associate { it.name to it.id }, db.categoryRules().getAll().map { it.pattern to it.categoryId })
+        return Categorizer(cats.associate { it.name to it.id }, db.categoryRules().getAll().map { it.pattern to it.categoryId },
+            db.categories().getAll().filter { it.kind == app.moneypilot.domain.CategoryKind.EXPENSE }.map { it.id }.toSet())
     }
 
     // ---------- Import (fichiers et banque) ----------
@@ -406,7 +455,7 @@ class Repository(private val db: AppDatabase) {
             if (key.length < 3) return@forEach
             val linked = all.filter { it.recurringRuleId == r.id }.map { java.time.YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.toMutableSet()
             all.filter {
-                it.recurringRuleId == null && it.kind == r.kind && it.dateEpochDay >= from && Text.merchantKey(it.label) == key &&
+                it.recurringRuleId == null && it.kind == r.kind && it.dateEpochDay >= from && Text.sameMerchant(r.label, it.label) &&
                     kotlin.math.abs(kotlin.math.abs(it.amountCents) - r.amountCents) <= r.amountCents * 20 / 100
             }.sortedBy { it.dateEpochDay }.forEach { t ->
                 val m = java.time.YearMonth.from(LocalDate.ofEpochDay(t.dateEpochDay))

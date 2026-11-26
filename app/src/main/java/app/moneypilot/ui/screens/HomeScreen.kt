@@ -136,8 +136,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val balances = remember(wallets, txs) { FinanceEngine.balances(wallets, txs) }
     val available = remember(wallets, txs) { FinanceEngine.availableBalance(wallets, txs) }
     val total = remember(wallets, txs) { FinanceEngine.totalBalance(wallets, txs) }
-    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month) }
-    val upcoming = remember(rules, txs) { FinanceEngine.upcoming(rules, txs, today) }
+    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month, today) }
+    val upcoming = remember(rules, txs) { FinanceEngine.upcoming(rules, txs, today, hideMissed = true) }
+    val missed = remember(rules, txs) { FinanceEngine.missed(rules, txs, today) }
     val budgetAlerts = remember(budgets, txs, month) {
         FinanceEngine.budgetStatuses(budgets, txs, month).filter { it.ratio >= 0.8f }.sortedByDescending { it.ratio }
     }
@@ -491,6 +492,16 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             }
         }
 
+        if (missed.isNotEmpty()) item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.push(Route.Schedule) }) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Échéance(s) non retrouvée(s) ce mois-ci", style = MaterialTheme.typography.titleSmall)
+                    missed.forEach { Text("• ${it.rule.label.take(34)} : ${Money.format(it.rule.amountCents)}, prévue le ${it.date.frShort()}", style = MaterialTheme.typography.bodySmall) }
+                    Text("Elles ne sont plus déduites du reste à vivre. Libellé ou montant changé, prélèvement déplacé ou contrat résilié : " +
+                        "appuie pour la marquer payée, la modifier ou la supprimer.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         if (upcoming.isNotEmpty()) {
             item { SectionTitle("Prochaines échéances") }
             items(upcoming, key = { "u${it.rule.id}-${it.date}" }) { o ->

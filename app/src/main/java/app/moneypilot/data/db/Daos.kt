@@ -242,6 +242,12 @@ interface LiveOpDao {
     @Insert
     suspend fun insert(op: LiveOpEntity): Long
 
+    @Query("SELECT * FROM live_ops")
+    suspend fun getAll(): List<LiveOpEntity>
+
+    @Query("UPDATE live_ops SET amount_cents = :amount, label = :label, parsed = :parsed WHERE id = :id")
+    suspend fun updateParse(id: Long, amount: Long, label: String, parsed: Boolean)
+
     @Query("DELETE FROM live_ops WHERE posted_at < :before")
     suspend fun deleteBefore(before: Long)
 

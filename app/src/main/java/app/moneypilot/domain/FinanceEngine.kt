@@ -136,12 +136,24 @@ object FinanceEngine {
             occurrenceDate(r, month)?.let { Occurrence(r, it, isPaid(r, month, txs)) }
         }.sortedBy { it.date }
 
+    /** Délai après lequel une échéance non retrouvée n'est plus attendue (libellé changé, résiliée, payée autrement). */
+    const val MISSED_AFTER_DAYS = 5L
+
+    /** Échéances du mois en cours non retrouvées plus de 5 jours après leur date. */
+    fun missed(rules: List<RecurringRuleEntity>, txs: List<TransactionEntity>, today: LocalDate): List<Occurrence> =
+        occurrences(rules, txs, YearMonth.from(today)).filter { !it.paid && it.date.isBefore(today.minusDays(MISSED_AFTER_DAYS)) }
+
+    /**
+     * today renseigné : une échéance non retrouvée plus de 5 jours après sa date n'est plus comptée comme « à venir »
+     * (elle est signalée à part), pour ne pas réduire le reste à vivre avec un prélèvement qui ne viendra pas.
+     */
     fun forecast(
         txs: List<TransactionEntity>,
         rules: List<RecurringRuleEntity>,
         month: YearMonth,
+        today: LocalDate? = null,
     ): Forecast {
-        val occ = occurrences(rules, txs, month).filter { !it.paid }
+        val occ = occurrences(rules, txs, month).filter { !it.paid && (today == null || !it.date.isBefore(today.minusDays(MISSED_AFTER_DAYS))) }
         return Forecast(
             summary = monthSummary(txs, month),
             pendingIncomeCents = occ.filter { it.rule.kind == TxKind.INCOME }.sumOf { it.rule.amountCents },
@@ -155,9 +167,10 @@ object FinanceEngine {
         txs: List<TransactionEntity>,
         today: LocalDate,
         limit: Int = 5,
+        hideMissed: Boolean = false,
     ): List<Occurrence> {
         val m = YearMonth.from(today)
-        val current = occurrences(rules, txs, m).filter { !it.paid }
+        val current = occurrences(rules, txs, m).filter { !it.paid && (!hideMissed || !it.date.isBefore(today.minusDays(MISSED_AFTER_DAYS))) }
         val next = occurrences(rules, txs, m.plusMonths(1)).filter { !it.paid }
         return (current + next).take(limit)
     }
