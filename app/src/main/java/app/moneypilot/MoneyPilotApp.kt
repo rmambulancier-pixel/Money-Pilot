@@ -9,7 +9,9 @@ import app.moneypilot.data.security.DbKeyManager
 class MoneyPilotApp : Application() {
 
     override fun onCreate() {
+        app.moneypilot.diag.Diagnostics.appStartNanos = System.nanoTime()
         super.onCreate()
+        app.moneypilot.diag.Diagnostics.installCrashHandler(this)
         // Contrôle périodique en arrière-plan : synchro bancaire (si activée) et alertes.
         androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "moneypilot-check", androidx.work.ExistingPeriodicWorkPolicy.KEEP,
@@ -41,10 +43,12 @@ class MoneyPilotApp : Application() {
     fun repository(): Result<Repository> {
         repositoryResult?.let { return it }
         val r = runCatching {
+            val t0 = System.nanoTime()
             val keys = DbKeyManager(this)
             val pass = keys.getOrCreatePassphrase(AppDatabase.databaseExists(this))
-            Repository(AppDatabase.open(this, pass))
+            Repository(AppDatabase.open(this, pass)).also { app.moneypilot.diag.Diagnostics.record("ouverture de la base chiffrée", (System.nanoTime() - t0) / 1_000_000) }
         }
+        r.exceptionOrNull()?.let { app.moneypilot.diag.Diagnostics.error("ouverture de la base", it.javaClass.simpleName + ": " + (it.message ?: "")) }
         repositoryResult = r
         return r
     }
@@ -102,18 +106,31 @@ class AppSettings(context: Context) {
     /** Réglages inclus dans la sauvegarde chiffrée. */
     fun exportable(): Map<String, String> = mapOf(
         "savings_wallet_id" to savingsWalletId.toString(), "lookup_city" to lookupCity, "auto_bank_sync" to autoBankSync.toString(),
+        "invest_wallet_id" to investWalletId.toString(), "invest_value_day" to investValueDay.toString(),
     )
 
     fun importFrom(m: Map<String, String>) {
         m["savings_wallet_id"]?.toLongOrNull()?.let { savingsWalletId = it }
         m["lookup_city"]?.let { lookupCity = it }
         m["auto_bank_sync"]?.let { autoBankSync = it == "true" }
+        m["invest_wallet_id"]?.toLongOrNull()?.let { investWalletId = it }
+        m["invest_value_day"]?.toLongOrNull()?.let { investValueDay = it }
     }
 
     /** Le widget affiche les montants ; sinon « •••• € » (l'écran d'accueil n'est pas protégé par le verrouillage). */
     var widgetShowAmounts: Boolean
         get() = prefs.getBoolean("widget_show_amounts", true)
         set(v) = prefs.edit().putBoolean("widget_show_amounts", v).apply()
+
+    /** Portefeuille qui reçoit les mouvements vers/depuis les placements (0 = non configuré). */
+    var investWalletId: Long
+        get() = prefs.getLong("invest_wallet_id", 0L)
+        set(v) = prefs.edit().putLong("invest_wallet_id", v).apply()
+
+    /** Date (epoch day) de la dernière mise à jour de la valeur des placements. */
+    var investValueDay: Long
+        get() = prefs.getLong("invest_value_day", 0L)
+        set(v) = prefs.edit().putLong("invest_value_day", v).apply()
 
     /** Dernier mois (AAAA-MM) dont le bilan a été envoyé en notification. */
     var lastRecapMonth: String

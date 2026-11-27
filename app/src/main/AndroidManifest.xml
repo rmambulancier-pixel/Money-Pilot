@@ -70,6 +70,17 @@
             </intent-filter>
         </service>
 
+        <!-- Partage du rapport d'incident (fichier texte), à l'initiative de l'utilisateur. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.rapports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Widget d'écran d'accueil : calculé localement, aucune connexion. -->
         <receiver
             android:name=".widget.BalanceWidget"

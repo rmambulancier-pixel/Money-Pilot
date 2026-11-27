@@ -157,8 +157,22 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val coach = remember(wallets, cats, txs, budgets) { app.moneypilot.domain.Insights.report(wallets, cats, txs, budgets, today) }
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
 
+    var crashed by remember { mutableStateOf(app.moneypilot.diag.Diagnostics.lastCrash(ctx) != null) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { QuickInputBar(vm) }
+        if (crashed) item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("MoneyPilot s'est arrêtée la dernière fois.", style = MaterialTheme.typography.titleSmall)
+                    Text("Le rapport (sans montant) permet de corriger la cause.", style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        androidx.compose.material3.TextButton(onClick = { vm.push(Route.Report) }) { Text("Envoyer le rapport") }
+                        androidx.compose.material3.TextButton(onClick = { app.moneypilot.diag.Diagnostics.clearCrash(ctx); crashed = false }) { Text("Ignorer") }
+                    }
+                }
+            }
+        }
 
         if (chat.isNotEmpty()) {
             items(chat) { c ->

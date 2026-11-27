@@ -32,7 +32,7 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
         val pending: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>? = null)
 
     /** [minAgeMillis] : âge minimal de la dernière synchro pour en relancer une (2 h à l'ouverture, 6 h en arrière-plan). */
-    suspend fun run(savingsWalletId: Long, force: Boolean, minAgeMillis: Long = 2 * 3_600_000L): Result {
+    suspend fun run(savingsWalletId: Long, force: Boolean, minAgeMillis: Long = 2 * 3_600_000L, investWalletId: Long = 0L): Result {
         if (!bank.isConfigured || !LOCK.tryLock()) return Result()
         try {
             var added = 0
@@ -65,6 +65,7 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
             repo.trashZeroAmount()
             val duplicates = repo.trashImportDuplicates()
             val savings = if (savingsWalletId > 0 && repo.snapshot().wallets.any { it.id == savingsWalletId }) repo.convertSavingsMoves(savingsWalletId) else 0
+            if (investWalletId > 0 && repo.snapshot().wallets.any { it.id == investWalletId }) repo.convertInvestMoves(investWalletId)
             val transfers = repo.autoDetectTransfers() + savings
             repo.linkRulesToTransactions()
             // Solde affiché = solde de la banque (l'historique ne remonte pas à l'ouverture du compte).
@@ -114,7 +115,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             var added = 0
             val bank = BankService(app)
             if (app.settings.autoBankSync && bank.isConfigured) {
-                val r = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L) }.getOrNull()
+                val r = runCatching { SyncEngine(repo, bank).run(app.settings.savingsWalletId, force = false, minAgeMillis = 6 * 3_600_000L, investWalletId = app.settings.investWalletId) }.getOrNull()
                 added = r?.added ?: 0
                 r?.pending?.let { p -> app.bankPending = p }
             }

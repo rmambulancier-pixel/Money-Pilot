@@ -1,6 +1,7 @@
 package app.moneypilot
 
 import app.moneypilot.widget.BalanceWidget
+import app.moneypilot.diag.Diagnostics
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -62,6 +63,8 @@ import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
 import app.moneypilot.ui.screens.ForecastScreen
+import app.moneypilot.ui.screens.InvestmentsScreen
+import app.moneypilot.ui.screens.ReportScreen
 import app.moneypilot.ui.screens.PeopleScreen
 import app.moneypilot.ui.screens.SubscriptionsScreen
 import app.moneypilot.ui.screens.LiveOpsScreen
@@ -149,6 +152,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        Diagnostics.markStartupDone()
+    }
+
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations && !authInProgress) app.lastBackgroundAt = SystemClock.elapsedRealtime()
@@ -218,6 +226,7 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
+            vm.investWalletId = { app.settings.investWalletId }
             vm.onSynced = { p -> app.bankPending = p; BalanceWidget.refresh(app) }
             if (vm.pendingOps.value.isEmpty() && app.bankPending.isNotEmpty()) vm.pendingOps.value = app.bankPending
             vm.ai = app.ai
@@ -291,6 +300,8 @@ class MainActivity : FragmentActivity() {
                     Route.Categorize -> CategorizeScreen(vm, bankService, app.settings)
                     Route.Coach -> CoachScreen(vm)
                     Route.Forecast -> ForecastScreen(vm)
+                    Route.Report -> ReportScreen(vm)
+                    Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)
                     Route.People -> PeopleScreen(vm)
                     Route.LiveOps -> LiveOpsScreen(vm)

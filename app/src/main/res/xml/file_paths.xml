@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Seuls les rapports d'incident sont partageables. -->
+    <cache-path name="rapports" path="rapports/" />
+</paths>

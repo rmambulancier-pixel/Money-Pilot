@@ -20,5 +20,7 @@ enum class WalletType(val label: String, val countsAsAvailable: Boolean) {
     COURANT("Compte courant", true),
     ESPECES("Espèces", true),
     EPARGNE("Épargne", false),
+    /** Actions, ETF, robo-advisor, cryptos, métaux : valeur mise à jour à la main, hors disponible et hors matelas de sécurité. */
+    PLACEMENT("Placements", false),
     AUTRE("Autre", true);
 }

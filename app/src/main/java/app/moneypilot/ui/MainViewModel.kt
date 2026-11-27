@@ -48,6 +48,8 @@ sealed interface Route {
     data object Categorize : Route
     data object Coach : Route
     data object Forecast : Route
+    data object Report : Route
+    data object Investments : Route
     data object Subscriptions : Route
     data object People : Route
     data object LiveOps : Route
@@ -203,6 +205,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
      */
     /** Portefeuille d'épargne configuré (0 = aucun), fourni par l'activité. */
     var savingsWalletId: () -> Long = { 0L }
+    var investWalletId: () -> Long = { 0L }
     /** Prévient l'activité après une synchro (paiements en attente), pour le widget. */
     var onSynced: (Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>) -> Unit = {}
     /** IA du téléphone, fournie par l'activité. */
@@ -213,8 +216,10 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         viewModelScope.launch {
             syncing.value = true
             try {
-                val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force)
-                r.errors.forEach { toast(it) }
+                val t0 = System.nanoTime()
+                val r = app.moneypilot.data.bank.SyncEngine(repo, bank).run(savingsWalletId(), force, investWalletId = investWalletId())
+                app.moneypilot.diag.Diagnostics.record("synchro bancaire", (System.nanoTime() - t0) / 1_000_000)
+                r.errors.forEach { toast(it); app.moneypilot.diag.Diagnostics.error("synchro bancaire", it.replace(Regex("\\d{5,}"), "#")) }
                 r.pending?.let { pendingOps.value = pendingOps.value + it }
                 onSynced(pendingOps.value)
                 pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
@@ -234,6 +239,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     /** Nettoyage manuel ou au démarrage : doublons d'import puis mouvements d'épargne. */
     fun cleanup(showNothing: Boolean = false) {
         viewModelScope.launch {
+            val t0 = System.nanoTime()
             repo.ensureDefaultCategories()
             repo.trashZeroAmount()
             repo.fixCategoryKinds()
@@ -242,9 +248,12 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             val d = repo.trashImportDuplicates()
             val sw = savingsWalletId()
             val s = if (sw > 0 && wallets.value.any { it.id == sw }) repo.convertSavingsMoves(sw) else 0
+            val iw = investWalletId()
+            if (iw > 0 && wallets.value.any { it.id == iw }) repo.convertInvestMoves(iw)
             val t = repo.autoDetectTransfers()
             repo.repairSwappedTransfers()
             repo.linkRulesToTransactions()
+            app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
             when {
                 d > 0 || s > 0 || t > 0 -> toast(listOfNotNull(
                     if (t > 0) "$t virement(s) entre tes comptes reconnu(s)" else null,

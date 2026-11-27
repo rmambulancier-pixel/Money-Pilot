@@ -357,6 +357,27 @@ class Repository(private val db: AppDatabase) {
         return list.size
     }
 
+    /** Transforme les mouvements vers/depuis les placements Revolut en virements vers [investWalletId]. */
+    suspend fun convertInvestMoves(investWalletId: Long): Int {
+        val list = app.moneypilot.domain.InvestMoves.candidates(db.transactions().getAll(), excludeWalletId = investWalletId)
+        list.forEach { convertToTransfer(it.id, investWalletId) }
+        return list.size
+    }
+
+    /** Crée le portefeuille de placements, y range les mouvements, et règle sa valeur sur [valueCents]. */
+    suspend fun setupInvestWallet(name: String, valueCents: Long): Pair<Long, Int> {
+        val id = saveWallet(WalletEntity(name = name, type = app.moneypilot.domain.WalletType.PLACEMENT, initialBalanceCents = 0))
+        val n = convertInvestMoves(id)
+        setWalletValue(id, valueCents)
+        return id to n
+    }
+
+    /** Valeur constatée d'un portefeuille (placements) : le solde de départ est ajusté pour l'atteindre, sans créer d'opération. */
+    suspend fun setWalletValue(walletId: Long, valueCents: Long) {
+        val legs = db.transactions().activeForWallet(walletId).sumOf { it.amountCents }
+        db.wallets().getAll().firstOrNull { it.id == walletId }?.let { db.wallets().update(it.copy(initialBalanceCents = valueCents - legs)) }
+    }
+
     /**
      * Crée le portefeuille d'épargne, y convertit les mouvements, puis règle son solde de départ
      * pour que le solde affiché corresponde à [currentBalanceCents] (solde réel indiqué par l'utilisateur).

@@ -102,6 +102,7 @@ fun MoreScreen(vm: MainViewModel) {
         item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
         item { SectionTitle("Banque") }
         item { MoreItem("Paiements en direct", "Lire les notifications Revolut pour un solde à la seconde", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.LiveOps) } }
+        item { MoreItem("Placements", "Courtage, robo-advisor, cryptos : valeur et gain", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Investments) } }
         item { MoreItem("Connexion bancaire", "Synchroniser via Enable Banking (DSP2)", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.Bank) } }
         item { MoreItem("Importer un relevé", "Fichier OFX ou CSV, sans connexion", app.moneypilot.ui.components.MpIcons.Upload) { vm.push(Route.Import) } }
         item { SectionTitle("Données") }
@@ -113,6 +114,7 @@ fun MoreScreen(vm: MainViewModel) {
         item { SectionTitle("Protection") }
         item { MoreItem("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) } }
         item { MoreItem("Sécurité", "Verrouillage, captures d'écran", Icons.Filled.Lock) { vm.push(Route.Security) } }
+        item { MoreItem("Signaler un problème", "Fichier de diagnostic à envoyer, sans montant", Icons.Filled.Info) { vm.push(Route.Report) } }
         item { MoreItem("À propos", "Version ${BuildConfig.VERSION_NAME}", Icons.Filled.Info) { vm.push(Route.About) } }
     }
 }
@@ -636,7 +638,9 @@ fun AboutScreen(vm: MainViewModel) {
             Text("Vos données restent sur ce téléphone.", style = MaterialTheme.typography.titleSmall)
             Text("• Le réseau ne sert qu'à la connexion bancaire, si vous l'activez : lecture seule via Enable Banking (agréé DSP2), en HTTPS. Sans elle, rien ne sort du téléphone.")
             Text("• Recherche de commerces sur Internet (facultative, lancée à la main) : seuls le nom du commerce et la ville saisie partent vers OpenStreetMap, sans montant, date ni compte.")
-            Text("• Aucune donnée financière n'est envoyée à un service d'intelligence artificielle. L'assistant répond avec le moteur de calcul local.")
+            Text("• Aucune donnée financière n'est envoyée à un service d'intelligence artificielle. L'assistant calcule sur le téléphone ; l'IA du téléphone (Gemini Nano) tourne sur l'appareil, et son envoi de statistiques à Google est retiré.")
+            Text("• Paiements en direct (facultatif) : seules les notifications de l'app Revolut sont lues, et rien n'en sort.")
+            Text("• Le rapport « Signaler un problème » ne contient ni montant ni libellé, et n'est envoyé que si tu le partages toi-même.")
             Text("• La dictée utilise la reconnaissance vocale du téléphone, en mode hors ligne de préférence (téléchargez le français dans les réglages Google pour être sûr qu'aucun son ne sorte).")
             Text("• La base est chiffrée en AES-256 (SQLCipher). Sa clé est protégée par la puce de sécurité du téléphone et n'en sort jamais.")
             Text("• La sauvegarde automatique Google est désactivée : seule votre sauvegarde chiffrée par mot de passe permet de récupérer vos données.")
