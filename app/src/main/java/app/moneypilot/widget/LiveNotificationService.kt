@@ -32,6 +32,7 @@ class LiveNotificationService : NotificationListenerService() {
         val app = applicationContext as MoneyPilotApp
         scope.launch {
             val repo = app.repository().getOrNull() ?: return@launch
+            if (!LiveOps.worthKeeping(title, text)) return@launch
             val parsed = LiveOps.parse(title, text)
             val raw = listOfNotNull(title, text).joinToString(" · ")
             if (repo.recordLiveOp(raw, parsed)) BalanceWidget.refresh(app)

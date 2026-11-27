@@ -34,7 +34,7 @@ object Report {
         line("Montants dans le widget", s.widgetShowAmounts)
         line("Paiements en direct activés", LiveNotificationService.isEnabled(ctx))
         line("Notifications autorisées", NotificationManagerCompat.from(ctx).areNotificationsEnabled())
-        line("IA du téléphone", app.ai.state.value)
+        line("IA du téléphone", runCatching { app.ai.refresh() }.getOrNull() ?: "inconnu")
         line("Épargne configurée", s.savingsWalletId > 0); line("Placements configurés", s.investWalletId > 0)
         val repo = app.repository().getOrNull()
         if (repo == null) {

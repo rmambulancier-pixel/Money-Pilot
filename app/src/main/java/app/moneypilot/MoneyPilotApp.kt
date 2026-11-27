@@ -132,6 +132,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("invest_value_day", 0L)
         set(v) = prefs.edit().putLong("invest_value_day", v).apply()
 
+    /** Empreinte des données au dernier rangement automatique. */
+    var cleanupSignature: String
+        get() = prefs.getString("cleanup_sig", "") ?: ""
+        set(v) = prefs.edit().putString("cleanup_sig", v).apply()
+
     /** Dernier mois (AAAA-MM) dont le bilan a été envoyé en notification. */
     var lastRecapMonth: String
         get() = prefs.getString("last_recap_month", "") ?: ""

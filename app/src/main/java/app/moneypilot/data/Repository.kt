@@ -52,9 +52,13 @@ class Repository(private val db: AppDatabase) {
     }
 
     /** Relit les notifications déjà enregistrées avec l'analyse à jour (corrige les erreurs des versions précédentes). */
+    suspend fun dataSignature(): String = db.transactions().signature() + ":" + db.categories().getAll().size + ":" + db.rules().getAll().size
+
     suspend fun reparseLiveOps(): Int {
         var n = 0
         db.liveOps().getAll().forEach { op ->
+            // Publicités et alertes enregistrées par les versions précédentes : effacées.
+            if (!app.moneypilot.domain.LiveOps.worthKeeping(op.raw, null)) { db.liveOps().delete(op.id); n++; return@forEach }
             val p = app.moneypilot.domain.LiveOps.parse(op.raw, null)
             val amount = p?.amountCents ?: 0
             val label = p?.let { (it.account?.let { a -> a.replaceFirstChar { c -> c.uppercase() } + " · " } ?: "") + it.label } ?: ""

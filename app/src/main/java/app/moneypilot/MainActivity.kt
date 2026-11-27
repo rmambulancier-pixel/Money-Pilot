@@ -110,6 +110,7 @@ class MainActivity : FragmentActivity() {
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) Diagnostics.activityStartNanos = System.nanoTime()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applySecureFlag(app.settings.secureScreen)
@@ -227,6 +228,8 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
             vm.investWalletId = { app.settings.investWalletId }
+            vm.cleanupSignature = { app.settings.cleanupSignature }
+            vm.saveCleanupSignature = { app.settings.cleanupSignature = it }
             vm.onSynced = { p -> app.bankPending = p; BalanceWidget.refresh(app) }
             if (vm.pendingOps.value.isEmpty() && app.bankPending.isNotEmpty()) vm.pendingOps.value = app.bankPending
             vm.ai = app.ai

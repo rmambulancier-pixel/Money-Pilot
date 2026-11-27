@@ -44,6 +44,21 @@ object LiveOps {
     private val MERCHANT_MARKERS = listOf(" chez ", " at ", " à ", " to ", " pour ", " auprès de ", " vers ")
     private val SENDER_MARKERS = listOf(" de la part de ", " de ", " from ", " par ")
 
+    /**
+     * À garder ? Un paiement compris, ou une notification avec un montant en euros que l'analyse ne sait pas lire
+     * (à montrer pour l'améliorer). Publicités, alertes de solde, cours de bourse, parrainage : jetées sans être enregistrées.
+     */
+    fun worthKeeping(title: String?, text: String?): Boolean {
+        if (parse(title, text) != null) return true
+        val raw = listOfNotNull(title, text).joinToString(" · ")
+        val f = " ${Text.fold(raw)} "
+        if (IGNORE.any { f.contains(" $it") } || INTERNAL.any { f.contains(" $it") } || MARKETING.any { f.contains(" $it") }) return false
+        return AMOUNT.containsMatchIn(raw)
+    }
+
+    private val MARKETING = listOf("REVPOINTS", "GAGNEZ", "JUSQU A", "INVITEZ", "PROFITEZ", "OFFRE", "BLACK FRIDAY", "VOIR CG", "CONDITIONS GENERALES",
+        "PRICE IS", "PRICE CHANGED", "COURS", "ATTEINT", "BOOSTEZ", "CARTE CADEAU", "RECHARGEZ", "SECURITE", "PAS OUVERTE")
+
     /** Analyse le texte d'une notification Revolut. Null si ce n'est pas un mouvement d'argent exploitable. */
     fun parse(title: String?, text: String?): Parsed? {
         val raw = listOfNotNull(title, text).joinToString(" · ").replace(Regex("\\s+"), " ").trim()

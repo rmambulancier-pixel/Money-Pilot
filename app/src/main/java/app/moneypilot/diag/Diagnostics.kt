@@ -18,6 +18,8 @@ object Diagnostics {
     private const val MAX = 200
     private val events = ArrayDeque<Event>()
     @Volatile var appStartNanos: Long = 0L
+    /** Création de l'écran principal : le processus peut tourner depuis des heures (lecture des notifications, widget). */
+    @Volatile var activityStartNanos: Long = 0L
     @Volatile private var startupRecorded = false
     private const val CRASH_FILE = "dernier-plantage.txt"
 
@@ -37,9 +39,9 @@ object Diagnostics {
 
     /** Appelé au premier affichage de l'écran principal. */
     fun markStartupDone() {
-        if (startupRecorded || appStartNanos == 0L) return
+        if (startupRecorded || activityStartNanos == 0L) return
         startupRecorded = true
-        record("démarrage (lancement → premier écran)", (System.nanoTime() - appStartNanos) / 1_000_000)
+        record("ouverture de l'app (écran créé → affiché)", (System.nanoTime() - activityStartNanos) / 1_000_000)
     }
 
     /** Garde la trace d'un plantage pour le prochain lancement, puis laisse Android fermer l'app normalement. */

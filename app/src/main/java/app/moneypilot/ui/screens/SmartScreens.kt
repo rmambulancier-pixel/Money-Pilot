@@ -73,7 +73,9 @@ fun rememberForecasts(vm: MainViewModel): List<Projection.WalletForecast> {
     val rules by vm.rules.collectAsStateWithLifecycle()
     val pending by vm.pendingOps.collectAsStateWithLifecycle()
     val live by vm.liveOps.collectAsStateWithLifecycle()
-    return remember(wallets, txs, rules, pending, live) { app.moneypilot.diag.Diagnostics.time("prévision du solde (60 jours)") {
+    // Calcul lourd (rejoue la prévision sur les mois passés pour mesurer sa précision) : hors du fil d'affichage.
+    val result = androidx.compose.runtime.produceState(initialValue = emptyList<Projection.WalletForecast>(), wallets, txs, rules, pending, live) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.moneypilot.diag.Diagnostics.time("prévision du solde (60 jours, en arrière-plan)") {
         val today = LocalDate.now()
         val byWallet = pending.mapValues { (_, l) -> l.sumOf { it.amountCents } }.toMutableMap()
         // Les paiements en direct ne disent pas de quel compte ils sortent : on les impute au compte qui porte le plus de dépenses carte.
@@ -93,6 +95,8 @@ fun rememberForecasts(vm: MainViewModel): List<Projection.WalletForecast> {
         val household = if (perWallet.size >= 2) Projection.household(wallets, txs, rules, today, 60, byWallet.values.sum()) else null
         listOfNotNull(household) + perWallet
     } }
+    }
+    return result.value
 }
 
 /** Le premier élément est le foyer s'il y a plusieurs comptes courants. */

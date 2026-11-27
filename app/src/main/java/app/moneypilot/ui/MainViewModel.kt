@@ -237,9 +237,17 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     }
 
     /** Nettoyage manuel ou au démarrage : doublons d'import puis mouvements d'épargne. */
+    /** Empreinte des données au dernier rangement (fournie par l'activité) : inchangée → rien à refaire. */
+    var cleanupSignature: () -> String = { "" }
+    var saveCleanupSignature: (String) -> Unit = {}
+
     fun cleanup(showNothing: Boolean = false) {
         viewModelScope.launch {
             val t0 = System.nanoTime()
+            if (!showNothing && repo.dataSignature() == cleanupSignature()) {
+                app.moneypilot.diag.Diagnostics.record("rangement au démarrage (rien de neuf, sauté)", (System.nanoTime() - t0) / 1_000_000)
+                return@launch
+            }
             repo.ensureDefaultCategories()
             repo.trashZeroAmount()
             repo.fixCategoryKinds()
@@ -254,6 +262,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             repo.repairSwappedTransfers()
             repo.linkRulesToTransactions()
             app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
+            saveCleanupSignature(repo.dataSignature())
             when {
                 d > 0 || s > 0 || t > 0 -> toast(listOfNotNull(
                     if (t > 0) "$t virement(s) entre tes comptes reconnu(s)" else null,

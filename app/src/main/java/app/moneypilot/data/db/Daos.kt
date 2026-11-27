@@ -97,6 +97,10 @@ interface TransactionDao {
     @Query("UPDATE transactions SET recurring_rule_id = NULL WHERE recurring_rule_id = :ruleId")
     suspend fun detachRule(ruleId: Long)
 
+    /** Empreinte de la table : nombre de lignes et dernière modification. */
+    @Query("SELECT COUNT(*) || ':' || IFNULL(MAX(updated_at), 0) || ':' || IFNULL(MAX(created_at), 0) FROM transactions")
+    suspend fun signature(): String
+
     @Query("SELECT COUNT(*) FROM transactions WHERE wallet_id = :walletId")
     suspend fun countForWallet(walletId: Long): Int
 
