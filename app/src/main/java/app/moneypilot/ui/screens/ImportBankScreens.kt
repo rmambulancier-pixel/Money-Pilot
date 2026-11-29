@@ -90,6 +90,7 @@ fun ImportScreen(vm: MainViewModel) {
     var walletId by rememberSaveable { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     var sections by remember { mutableStateOf<List<app.moneypilot.domain.importing.RevolutStatementParser.Section>?>(null) }
+    var pdfSource by remember { mutableStateOf(false) }
     val links by vm.bankLinks.collectAsStateWithLifecycle()
     val active = wallets.filter { !it.archived }
     androidx.compose.runtime.LaunchedEffect(active) { if (walletId == null) walletId = active.firstOrNull()?.id }
@@ -101,6 +102,17 @@ fun ImportScreen(vm: MainViewModel) {
         scope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                if (app.moneypilot.export.PdfText.isPdf(bytes)) {
+                    val text = withContext(Dispatchers.Default) { app.moneypilot.export.PdfText.extract(context, bytes) }
+                    if (!app.moneypilot.domain.importing.RevolutPdfParser.looksLikeIt(text))
+                        throw app.moneypilot.domain.importing.ImportException("Ce PDF n'est pas un relevé Revolut. Pour une autre banque, exporte les opérations en CSV ou OFX.")
+                    val r = withContext(Dispatchers.Default) { app.moneypilot.domain.importing.RevolutPdfParser.parseText(text) }
+                    pdfSource = true
+                    sections = r.sections
+                    if (r.skipped.isNotEmpty()) vm.toast("Ignoré : " + r.skipped.joinToString(", "))
+                    return@launch
+                }
+                pdfSource = false
                 val headText = TextDecoding.decode(bytes)
                 if (app.moneypilot.domain.importing.RevolutStatementParser.looksLikeIt(headText)) {
                     sections = withContext(Dispatchers.Default) { app.moneypilot.domain.importing.RevolutStatementParser.parse(bytes) }
@@ -120,12 +132,12 @@ fun ImportScreen(vm: MainViewModel) {
         }
     }
 
-    sections?.let { secs -> SectionMappingDialog(secs, wallets, links, vm) { sections = null } }
+    sections?.let { secs -> SectionMappingDialog(secs, wallets, links, vm, if (pdfSource) "PDF" else "CSV") { sections = null } }
     Scaffold(topBar = { BackTopBar("Importer un relevé", vm::pop) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Depuis l'espace client de votre banque (site ou application), exportez vos opérations au format OFX ou CSV, puis choisissez le fichier ici. " +
-                "Le relevé consolidé de Revolut (plusieurs comptes dans un même fichier) est reconnu : chaque compte est associé à son portefeuille.")
+                "Les relevés Revolut sont reconnus, en CSV consolidé comme en PDF (compte courant, compte joint, compte d'épargne avec ses intérêts) : chaque compte est associé à son portefeuille.")
             Text("Tout se passe sur le téléphone : aucune connexion n'est utilisée pour l'import de fichier.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Dropdown("Portefeuille de destination", active, active.firstOrNull { it.id == walletId }, { it.name }, { walletId = it.id }, Modifier.fillMaxWidth())
@@ -152,13 +164,18 @@ private fun SectionMappingDialog(
     wallets: List<WalletEntity>,
     links: List<BankLinkEntity>,
     vm: MainViewModel,
+    source: String,
     onDone: () -> Unit,
 ) {
     data class Choice(val id: Long?, val label: String)
     val choices = listOf(Choice(-1, "Ignorer ce compte"), Choice(null, "Créer un nouveau portefeuille")) +
         wallets.filter { !it.archived }.map { Choice(it.id, it.name) }
-    fun guess(sec: app.moneypilot.domain.importing.RevolutStatementParser.Section): Long? =
-        sec.iban?.let { iban -> links.firstOrNull { it.ibanMasked == EnableBankingClient.maskIban(iban) }?.walletId } ?: -1L
+    fun guess(sec: app.moneypilot.domain.importing.RevolutStatementParser.Section): Long? = when {
+        sec.name.startsWith("Compte d'épargne") -> vm.savingsWalletId().takeIf { id -> id > 0 && wallets.any { it.id == id } }
+            ?: wallets.firstOrNull { it.type == WalletType.EPARGNE && !it.archived }?.id
+        sec.name.startsWith("Compte de ") -> -1L // compte d'un enfant : ignoré sauf choix contraire
+        else -> sec.iban?.let { iban -> links.firstOrNull { it.ibanMasked == EnableBankingClient.maskIban(iban) }?.walletId } ?: -1L
+    }
     var mapping by remember { mutableStateOf(sections.associate { it.name to guess(it) }) }
     val scope = rememberCoroutineScope()
     AlertDialog(
@@ -170,6 +187,11 @@ private fun SectionMappingDialog(
                     val first = sec.lines.minOf { it.date }; val last = sec.lines.maxOf { it.date }
                     Text("${sec.name} · ${EnableBankingClient.maskIban(sec.iban)}", style = MaterialTheme.typography.titleSmall)
                     Text("${sec.lines.size} opérations du ${first.frShort()} ${first.year} au ${last.frShort()} ${last.year}", style = MaterialTheme.typography.bodySmall)
+                    when (sec.verified) {
+                        true -> Text("Soldes vérifiés : ouverture + opérations = clôture", style = MaterialTheme.typography.bodySmall, color = incomeColor())
+                        false -> Text("Attention : les opérations lues ne retombent pas sur le solde de clôture du relevé", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        null -> Unit
+                    }
                     Dropdown("Portefeuille", choices, choices.firstOrNull { it.id == mapping[sec.name] }, { it.label },
                         { c -> mapping = mapping + (sec.name to c.id) }, Modifier.fillMaxWidth())
                 }
@@ -187,8 +209,8 @@ private fun SectionMappingDialog(
                             if (choice == -1L) continue
                             val wid = choice ?: vm.repo.saveWallet(WalletEntity(
                                 name = app.moneypilot.domain.WalletMerge.friendlyName("Revolut", if (sec.name.contains("joint", true)) "joint" else null),
-                                type = WalletType.COURANT, initialBalanceCents = 0))
-                            sessions += ImportSession("Revolut : ${sec.name}", wid, "CSV", vm.repo.planImport(wid, sec.lines, "CSV"))
+                                type = if (sec.name.startsWith("Compte d'épargne")) WalletType.EPARGNE else WalletType.COURANT, initialBalanceCents = 0))
+                            sessions += ImportSession("Revolut : ${sec.name}", wid, source, vm.repo.planImport(wid, sec.lines, source))
                         }
                         onDone()
                         if (sessions.isNotEmpty()) {

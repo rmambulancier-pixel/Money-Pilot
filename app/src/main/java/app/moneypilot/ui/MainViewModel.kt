@@ -56,6 +56,7 @@ sealed interface Route {
     data object Report : Route
     data object Cycle : Route
     data object Savings : Route
+    data object Alerts : Route
     data object Investments : Route
     data object Subscriptions : Route
     data object People : Route
@@ -304,6 +305,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             val t = repo.autoDetectTransfers()
             repo.repairSwappedTransfers()
             repo.linkRulesToTransactions()
+            repo.prettifyRuleLabels()
             app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
             saveCleanupSignature(repo.dataSignature())
             when {

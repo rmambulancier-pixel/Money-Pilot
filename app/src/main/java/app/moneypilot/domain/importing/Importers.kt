@@ -286,7 +286,8 @@ object ImportPlanner {
  */
 object RevolutStatementParser {
 
-    data class Section(val name: String, val iban: String?, val lines: List<ImportedLine>)
+    /** verified : solde d'ouverture + opérations = solde de clôture (null si le fichier ne donne pas les soldes). */
+    data class Section(val name: String, val iban: String?, val lines: List<ImportedLine>, val verified: Boolean? = null)
 
     private val MONTHS = mapOf(
         "JANV" to 1, "FEVR" to 2, "MARS" to 3, "AVR" to 4, "MAI" to 5, "JUIN" to 6,

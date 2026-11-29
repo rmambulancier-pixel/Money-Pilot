@@ -167,6 +167,8 @@ fun ScheduleScreen(vm: MainViewModel) {
 
     val occ = remember(rules, txs, period) { FinanceEngine.occurrences(rules, txs, period) }
     val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, java.time.LocalDate.now()) }
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    val suspicious = remember(rules, txs, cats) { app.moneypilot.domain.Insights.suspiciousRules(rules, txs, cats, java.time.LocalDate.now()) }
 
     Scaffold(
         topBar = { BackTopBar("Échéances", vm::pop) },
@@ -177,9 +179,27 @@ fun ScheduleScreen(vm: MainViewModel) {
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text("Charges restant à payer : ${Money.format(forecast.pendingExpenseCents)}", color = expenseColor())
-                    Text("Revenus restant à recevoir : ${Money.format(forecast.pendingIncomeCents)}", color = incomeColor())
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    app.moneypilot.ui.components.StatCard("Reste à payer", Money.format(forecast.pendingExpenseCents), Modifier.weight(1f), color = expenseColor())
+                    app.moneypilot.ui.components.StatCard("Reste à recevoir", Money.format(forecast.pendingIncomeCents), Modifier.weight(1f), color = incomeColor())
+                }
+            }
+            if (suspicious.isNotEmpty()) item {
+                app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    container = MaterialTheme.colorScheme.tertiaryContainer) {
+                    Text("${suspicious.size} échéance${if (suspicious.size > 1) "s ressemblent" else " ressemble"} à des achats en magasin",
+                        style = MaterialTheme.typography.titleSmall)
+                    Text("Une échéance sert aux prélèvements à date fixe (loyer, abonnement, assurance). Un magasin fréquenté chaque mois fausse le « reste à vivre ».",
+                        style = MaterialTheme.typography.bodySmall)
+                    suspicious.forEach { (r, why) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text("${Money.format(r.amountCents)} · $why", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = { vm.run("Échéance « ${r.label} » supprimée") { deleteRule(r.id) } }) { Text("Supprimer") }
+                        }
+                    }
                 }
             }
             item { SectionTitle("Ce mois-ci") }

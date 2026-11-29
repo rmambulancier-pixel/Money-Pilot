@@ -3,7 +3,15 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.10.0**
+Version actuelle : **0.11.0**
+
+## Nouveautés de la v0.11.0
+
+- Import des relevés PDF Revolut (compte courant, compte joint, compte d'épargne avec intérêts, comptes enfants) : texte lu sur le téléphone (pdfbox-android), sens de chaque opération déduit du solde ligne à ligne, contrôle ouverture + opérations = clôture, opérations renvoyées ignorées.
+- Nouveau logo (un « M » qui monte et finit en flèche), icône monochrome pour Android, icône de notification.
+- Alertes : carte compacte sur l'accueil et page dédiée (urgent, à surveiller, pour info) avec actions.
+- Notifications : canaux séparés (urgent, à surveiller, nouvelles opérations, bilans), détail des nouvelles opérations, seules les nouvelles alertes sont notifiées, rien de lisible sur l'écran verrouillé.
+- Échéances : un magasin fréquenté chaque mois n'est plus proposé comme échéance ; les échéances douteuses sont signalées ; libellés nettoyés (références de facture, codes).
 
 ## Nouveautés de la v0.10.0
 

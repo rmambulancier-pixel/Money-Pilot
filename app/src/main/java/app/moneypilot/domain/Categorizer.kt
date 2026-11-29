@@ -52,6 +52,34 @@ object Text {
         return k.split(' ').all { it in words }
     }
 
+    private val CUT = listOf(" Référence :", " Reference :", " · ", " (facture", " Fact N", " To ", " From ", " Votre abonnement", " CB ", " Carte :")
+    private val ACRONYM = setOf("SA", "SAS", "SARL", "EDF", "SNCF", "CAF", "CPAM", "URSSAF", "SFR", "TV", "FR", "BNP", "LCL", "MMA", "MAIF", "MACIF", "GMF")
+
+    /**
+     * Libellé lisible pour une échéance : coupe la référence de facture et les codes, enlève les mots répétés,
+     * met en casse normale. « CAISSE PRIMAIRE D ASSURANCE Référence : CMUC4012… » → « Caisse Primaire d'Assurance ».
+     */
+    fun prettyLabel(label: String): String {
+        var s = label.replace("&#39;", "'").replace('*', ' ').trim()
+        (CUT + " (").forEach { c -> val i = s.indexOf(c, ignoreCase = true); if (i > 2) s = s.substring(0, i) }
+        val all = s.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = all.filterIndexed { i, w ->
+            !w.any(Char::isDigit) &&                                   // codes, numéros, « Fr0 », « 18m »
+                !(w.length == 1 && i == all.lastIndex)                  // lettre isolée en fin de libellé tronqué
+        }
+        val seen = HashSet<String>()
+        val kept = words.filter { seen.add(fold(it)) }.take(5)
+        val out = kept.joinToString(" ") { w ->
+            val f = fold(w)
+            when {
+                f in ACRONYM -> w.uppercase()
+                w == w.uppercase() && w.any(Char::isLetter) -> if (f.length <= 2 && f in setOf("D", "L")) w.lowercase() else w.lowercase().replaceFirstChar { it.titlecase() }
+                else -> w
+            }
+        }.replace(" d ", " d'").replace(" l ", " l'").replace("d' ", "d'").trim()
+        return out.ifBlank { label.take(40) }.take(40)
+    }
+
     fun merchantKey(label: String): String {
         keyCache[label]?.let { return it }
         val r = fold(label).split(' ')

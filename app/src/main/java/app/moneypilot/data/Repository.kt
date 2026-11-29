@@ -655,6 +655,16 @@ class Repository(private val db: AppDatabase) {
         if (r.id == 0L) db.rules().insert(r) else db.rules().update(r)
     }
 
+    /** Libellés d'échéances illisibles (référence de facture, codes) remplacés par une version courte qui désigne le même marchand. */
+    suspend fun prettifyRuleLabels(): Int {
+        var n = 0
+        db.rules().getAll().forEach { r ->
+            val p = Text.prettyLabel(r.label)
+            if (p != r.label && p.length >= 3 && Text.sameMerchant(p, r.label)) { db.rules().update(r.copy(label = p)); n++ }
+        }
+        return n
+    }
+
     /** Les opérations déjà passées sont conservées, simplement détachées de la règle. */
     suspend fun deleteRule(id: Long) = db.withTransaction {
         db.transactions().detachRule(id)

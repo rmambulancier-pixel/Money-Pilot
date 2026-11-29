@@ -93,6 +93,8 @@ class ScreensTest {
     @Test fun budgets() = run("budgets") { vm, _ -> BudgetsScreen(vm) }
     @Test fun plus() = run("plus") { vm, _ -> MoreScreen(vm) }
     @Test fun cycle() = run("cycle") { vm, s -> PayCycleScreen(vm, s) }
+    @Test fun alertes() = run("alertes") { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
+    @Test fun echeances() = run("echeances") { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
 
     private suspend fun seed(db: AppDatabase) {
@@ -109,6 +111,7 @@ class ScreensTest {
         val rLoyer = db.rules().insert(RecurringRuleEntity(label = "Loyer", kind = TxKind.EXPENSE, amountCents = 650_00, categoryId = c["Logement"], walletId = courant, dayOfMonth = 5, startEpochDay = start))
         val rSalaire = db.rules().insert(RecurringRuleEntity(label = "Salaire", kind = TxKind.INCOME, amountCents = 2_150_00, categoryId = c["Salaire"], walletId = courant, dayOfMonth = 28, startEpochDay = start))
         val rNetflix = db.rules().insert(RecurringRuleEntity(label = "Netflix", kind = TxKind.EXPENSE, amountCents = 13_49, categoryId = c["Télécom et abonnements"], walletId = courant, dayOfMonth = 12, startEpochDay = start))
+        db.rules().insert(RecurringRuleEntity(label = "Supermarché Ville Fr0 Supermarché M", kind = TxKind.EXPENSE, amountCents = 52_00, categoryId = c["Alimentation"], walletId = courant, dayOfMonth = 7, startEpochDay = start))
         val txs = ArrayList<TransactionEntity>()
         fun add(d: LocalDate, cents: Long, cat: String?, label: String, wallet: Long = courant, rule: Long? = null) {
             if (d.isAfter(today)) return
@@ -136,6 +139,8 @@ class ScreensTest {
             add(m.atDay(20), -45_00, "Loisirs", "CINEMA")
         }
         add(today.minusDays(1), -27_80, "Restaurants", "PIZZERIA")
+        add(today, -64_90, "Restaurants", "BRASSERIE DU PORT")
+        add(today, -15_99, "Télécom et abonnements", "NETFLIX")
         add(today, -12_40, "Alimentation", "BOULANGERIE")
         db.transactions().insertAll(txs)
         db.budgets().upsert(BudgetEntity(categoryId = c["Alimentation"]!!, monthlyLimitCents = 520_00))

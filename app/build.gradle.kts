@@ -30,8 +30,8 @@ android {
         applicationId = "app.moneypilot"
         minSdk = 30
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.10.0"
+        versionCode = 31
+        versionName = "0.11.0"
     }
 
     signingConfigs {
@@ -115,7 +115,11 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // Rendu des écrans en image, sans téléphone (Robolectric + Roborazzi) : lancé seulement avec -Pscreens=true.
+    // Lecture des relevés PDF (texte uniquement, sur le téléphone).
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    // Même moteur que pdfbox-android, pour vérifier la lecture des relevés PDF sur ordinateur.
+    testImplementation("org.apache.pdfbox:pdfbox:2.0.32")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.50.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.50.0")
     testImplementation(composeBom)

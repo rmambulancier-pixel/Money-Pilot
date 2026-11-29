@@ -15,6 +15,7 @@ import app.moneypilot.domain.XlsxExport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
@@ -114,5 +115,38 @@ class V0100Test {
         Projection.household(ws, txs, emptyList(), today)
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue("prévision en $ms ms", ms < 1500)
+    }
+
+    @Test fun libellesLisibles() {
+        assertEquals("Caisse Primaire d'Assurance", app.moneypilot.domain.Text.prettyLabel("CAISSE PRIMAIRE D ASSURANCE Référence : XYZ0000000001"))
+        assertEquals("Spotify", app.moneypilot.domain.Text.prettyLabel("Spotify P12a3b456c"))
+        assertEquals("Orange SA", app.moneypilot.domain.Text.prettyLabel("ORANGE SA Votre abonnement fibre (facture: XXXXX1234A1) Oran"))
+        assertEquals("Boulangerie Ville", app.moneypilot.domain.Text.prettyLabel("Boulangerie Ville Fr0 Boulangerie M"))
+    }
+
+    @Test fun magasinPasEcheance() {
+        // Un magasin fréquenté une fois par mois à des dates variables n'est pas une échéance ; un abonnement le 3 du mois, si.
+        val l = ArrayList<TransactionEntity>()
+        val days = listOf(2, 19, 11, 27, 6, 15)
+        for (k in 0..5L) {
+            val m = java.time.YearMonth.from(today).minusMonths(k)
+            l += tx(m.atDay(days[k.toInt()]), -20_60, null, "MAGASIN DU COIN")
+            l += tx(m.atDay(3), -11_99, null, "STREAMING PLUS")
+        }
+        val rec = app.moneypilot.domain.Insights.recurring(l, today, cats).map { it.label }
+        assertTrue(rec.contains("Streaming Plus"))
+        assertFalse(rec.any { it.contains("Magasin", ignoreCase = true) })
+        val rule = app.moneypilot.data.db.RecurringRuleEntity(1, "MAGASIN DU COIN", TxKind.EXPENSE, 20_60, null, 1, 5, today.minusYears(1).toEpochDay())
+        assertEquals(1, app.moneypilot.domain.Insights.suspiciousRules(listOf(rule), l, cats, today).size)
+    }
+
+    @Test fun alertesStructurees() {
+        val budgets = listOf(app.moneypilot.data.db.BudgetEntity(1, 1, 50_00))
+        val txs = listOf(tx(today.minusDays(1), -80_00, 1, "RESTAURANT"))
+        val list = app.moneypilot.domain.Alerts.list(wallets, cats, txs, budgets, emptyList(), emptyList(), today, 0L)
+        val b = list.first { it.kind == app.moneypilot.domain.Alerts.Kind.BUDGET }
+        assertEquals("Budget Restaurants dépassé", b.title)
+        assertEquals(30_00L, b.amountCents)
+        assertEquals("1 budget dépassé", app.moneypilot.domain.Alerts.summary(listOf(b)))
     }
 }

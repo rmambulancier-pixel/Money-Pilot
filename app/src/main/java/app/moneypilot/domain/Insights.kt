@@ -65,7 +65,9 @@ object Insights {
                 if (k.length < 3) return@mapNotNull null
                 val l = all.sortedBy { it.dateEpochDay }
                 val months = l.map { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.distinct().size
-                if (months < 3 || l.size > months * 3 / 2) return@mapNotNull null
+                // Une fois par mois (au plus un mois sur cinq avec deux passages), à date fixe.
+                if (months < 3 || l.size * 5 > months * 6) return@mapNotNull null
+                if (!regularDays(l.map { LocalDate.ofEpochDay(it.dateEpochDay).dayOfMonth })) return@mapNotNull null
                 val last = l.last()
                 if (today.toEpochDay() - last.dateEpochDay > 40) return@mapNotNull null
                 val lastYm = YearMonth.from(LocalDate.ofEpochDay(last.dateEpochDay))
@@ -140,14 +142,51 @@ object Insights {
     )
 
     /** Dépenses qui reviennent chaque mois pour un montant stable : abonnements, assurances, crédits… */
-    fun recurring(txs: List<TransactionEntity>, today: LocalDate): List<Recurring> {
+    /** Catégories d'achats au fil de l'eau : un magasin fréquenté chaque mois n'est pas une échéance. */
+    val SHOPPING = setOf("ALIMENTATION", "COURSES", "RESTAURANTS", "RESTAURANTS ET SORTIES", "CARBURANT", "RETRAITS", "HABILLEMENT",
+        "CADEAUX", "LOISIRS", "DIVERS", "SHOPPING", "BRICOLAGE", "MAISON")
+
+    /** Jours du mois groupés à ±4 jours (le prélèvement glisse avec les week-ends, un achat en magasin non). */
+    fun regularDays(days: List<Int>): Boolean {
+        if (days.size < 3) return false
+        val med = days.sorted()[days.size / 2]
+        fun dist(a: Int) = minOf(abs(a - med), 31 - abs(a - med))
+        return days.count { dist(it) <= 4 } * 10 >= days.size * 7
+    }
+
+    /**
+     * Échéances qui ressemblent à des achats : catégorie d'achats courants, ou opérations du marchand à des jours
+     * dispersés / plusieurs fois par mois sur les 6 derniers mois.
+     */
+    fun suspiciousRules(rules: List<app.moneypilot.data.db.RecurringRuleEntity>, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate):
+        List<Pair<app.moneypilot.data.db.RecurringRuleEntity, String>> {
+        val shopping = cats.filter { Text.fold(it.name) in SHOPPING }.map { it.id }.toSet()
+        val from = today.minusMonths(6).toEpochDay()
+        val recent = txs.filter { it.deletedAt == null && it.kind == TxKind.EXPENSE && it.dateEpochDay >= from }
+        return rules.filter { it.active && it.kind == TxKind.EXPENSE }.mapNotNull { r ->
+            if (r.categoryId != null && r.categoryId in shopping) return@mapNotNull r to "classée en achats courants"
+            val m = recent.filter { it.recurringRuleId == r.id || Text.sameMerchant(r.label, it.label) }
+            if (m.size < 3) return@mapNotNull null
+            val months = m.map { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.distinct().size
+            when {
+                m.size * 2 > months * 3 -> r to "${m.size} passages en $months mois"
+                !regularDays(m.map { LocalDate.ofEpochDay(it.dateEpochDay).dayOfMonth }) -> r to "jamais le même jour du mois"
+                else -> null
+            }
+        }
+    }
+
+    fun recurring(txs: List<TransactionEntity>, today: LocalDate, cats: List<CategoryEntity> = emptyList()): List<Recurring> {
         val from = YearMonth.from(today).minusMonths(6).atDay(1).toEpochDay()
-        return txs.filter { it.deletedAt == null && it.kind == TxKind.EXPENSE && it.dateEpochDay >= from }
+        val shopping = cats.filter { Text.fold(it.name) in SHOPPING }.map { it.id }.toSet()
+        return txs.filter { it.deletedAt == null && it.kind == TxKind.EXPENSE && it.amountCents < 0 && it.dateEpochDay >= from && it.categoryId !in shopping }
             .groupBy { Text.merchantKey(it.label) }
             .mapNotNull { (k, l) ->
                 if (k.length < 3) return@mapNotNull null
                 val months = l.map { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.distinct().size
-                if (months < 3 || l.size > months * 3 / 2) return@mapNotNull null
+                // Une fois par mois (au plus un mois sur cinq avec deux passages), à date fixe.
+                if (months < 3 || l.size * 5 > months * 6) return@mapNotNull null
+                if (!regularDays(l.map { LocalDate.ofEpochDay(it.dateEpochDay).dayOfMonth })) return@mapNotNull null
                 val amounts = l.map { -it.amountCents }.sorted()
                 val median = amounts[amounts.size / 2]
                 if (median < 100) return@mapNotNull null
@@ -155,7 +194,7 @@ object Insights {
                 if (close * 10 < amounts.size * 6) return@mapNotNull null
                 val last = l.maxBy { it.dateEpochDay }
                 if (today.toEpochDay() - last.dateEpochDay > 45) return@mapNotNull null
-                Recurring(k, last.label, last.categoryId, median, l.size, last.walletId, LocalDate.ofEpochDay(last.dateEpochDay).dayOfMonth)
+                Recurring(k, Text.prettyLabel(last.label), last.categoryId, median, l.size, last.walletId, LocalDate.ofEpochDay(last.dateEpochDay).dayOfMonth)
             }.sortedByDescending { it.monthlyCents }
     }
 
@@ -212,7 +251,7 @@ object Insights {
         val health = Health(months.size, avgIncome, avgExpense, avgNeeds, wants / n, invested / n, savings, emergency, score,
             flows.entries.sortedBy { it.key }.map { (m, f) -> MonthFlow(m, f[0], f[1], f[2]) })
 
-        val rec = recurring(txs, today)
+        val rec = recurring(txs, today, cats)
         val name = cats.associate { it.id to it.name }
         val suggestions = byCat.filterKeys { id -> budgets.none { it.categoryId == id } }
             .mapValues { (_, total) -> ((total / n + 999) / 1000) * 1000 }

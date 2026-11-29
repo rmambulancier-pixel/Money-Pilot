@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Logo MoneyPilot : un « M » qui monte et finit en flèche. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:strokeColor="#E8F5E9" android:strokeWidth="5"
-        android:pathData="M30,54 A24,24 0 1,1 78,54 A24,24 0 1,1 30,54 Z" />
-    <path android:fillColor="#E8F5E9"
-        android:pathData="M42,64 L50,56 L57,61 L68,46 L72,49 L58,68 L50,62 L45,67 Z" />
+    <path android:pathData="M35,72 L35,44 L52,61 L66,47" android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M59.5,39 L78,35 L74,53.5 Z" android:fillColor="#FFFFC857"
+        android:strokeColor="#FFFFC857" android:strokeWidth="2.5" android:strokeLineJoin="round" />
 </vector>

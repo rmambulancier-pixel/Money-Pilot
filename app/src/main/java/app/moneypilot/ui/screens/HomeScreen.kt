@@ -157,10 +157,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val daysSinceBackup = if (lastBackupAt == 0L) null else TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - lastBackupAt)
     val hasData = txs.isNotEmpty()
-    val cycleCfg by vm.cycle.collectAsStateWithLifecycle()
-    val alerts = remember(wallets, cats, txs, budgets, rules, links, cycleCfg) {
-        app.moneypilot.domain.Alerts.compute(wallets, cats, txs, budgets, rules, links, today, System.currentTimeMillis(), cycleCfg)
-    }
+    val alerts = rememberAlerts(vm)
     val coach = remember(wallets, cats, txs, budgets) { app.moneypilot.domain.Insights.report(wallets, cats, txs, budgets, today) }
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
 
@@ -355,13 +352,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
         }
 
         if (alerts.isNotEmpty()) item {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("À surveiller", style = MaterialTheme.typography.titleSmall)
-                    alerts.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
+            AlertsSummaryCard(alerts, { vm.push(Route.Alerts) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         if (hasData) item {
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { vm.push(Route.Coach) },

@@ -19,3 +19,8 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# pdfbox-android (lecture des relevés PDF) : décodeur JPEG 2000 optionnel absent, classes chargées par réflexion conservées.
+-dontwarn com.gemalto.jp2.**
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
