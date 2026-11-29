@@ -95,11 +95,17 @@ fun StatsScreen(vm: MainViewModel) {
     val anchor = LocalDate.ofEpochDay(anchorDay)
     val today = LocalDate.now()
 
-    val r = remember(type, anchorDay) { StatsEngine.range(type, anchor) }
-    val prev = remember(type, anchorDay) { StatsEngine.previous(type, anchor) }
+    val cycleCfg by vm.cycle.collectAsStateWithLifecycle()
+    val cycleMonth = remember(anchorDay, cycleCfg) { app.moneypilot.domain.PayCycle.monthOf(anchor, cycleCfg, today) }
+    val r = remember(type, anchorDay, cycleCfg) {
+        if (type == PeriodType.MONTH) app.moneypilot.domain.PayCycle.range(cycleMonth, cycleCfg, today) else StatsEngine.range(type, anchor)
+    }
+    val prev = remember(type, anchorDay, cycleCfg) {
+        if (type == PeriodType.MONTH) app.moneypilot.domain.PayCycle.range(cycleMonth.minusMonths(1), cycleCfg, today) else StatsEngine.previous(type, anchor)
+    }
     val totals = remember(txs, r) { StatsEngine.totals(txs, r) }
     val prevTotals = remember(txs, prev) { StatsEngine.totals(txs, prev) }
-    val bars = remember(txs, type, anchorDay) { StatsEngine.spendingBars(txs, type, anchor, today) }
+    val bars = remember(txs, type, r) { StatsEngine.spendingBars(txs, type, anchor, today, if (type == PeriodType.MONTH) r else null) }
     val lines = remember(txs, r, prev) { StatsEngine.categoryBreakdown(txs, r, prev) }
     val nw = remember(txs, cats, r) { StatsEngine.needsWants(txs, cats, r) }
     val catName = remember(cats) { cats.associate { it.id to it.name } }
@@ -108,7 +114,7 @@ fun StatsScreen(vm: MainViewModel) {
 
     val title = when (type) {
         PeriodType.WEEK -> "Semaine du ${r.start.dayOfMonth}/${r.start.monthValue}"
-        PeriodType.MONTH -> YearMonth.from(anchor).fr()
+        PeriodType.MONTH -> cycleMonth.fr() + app.moneypilot.domain.PayCycle.label(r).let { if (it.isEmpty()) "" else " ($it)" }
         PeriodType.YEAR -> anchor.year.toString()
     }
     val prevLabel = when (type) { PeriodType.WEEK -> "la semaine d'avant"; PeriodType.MONTH -> "le mois d'avant"; PeriodType.YEAR -> "l'année d'avant" }
@@ -148,7 +154,7 @@ fun StatsScreen(vm: MainViewModel) {
                 Spacer(Modifier.height(12.dp))
                 Text(when (type) {
                     PeriodType.WEEK -> "Dépenses par jour de la semaine"
-                    PeriodType.MONTH -> "Dépenses par tranche de 7 jours (du 1 au 7, du 8 au 14…). La barre claire est la tranche en cours."
+                    PeriodType.MONTH -> "Dépenses par tranche de 7 jours depuis le début de la période. La barre claire est la tranche en cours."
                     PeriodType.YEAR -> "Dépenses par mois"
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SpendingBarChart(bars)

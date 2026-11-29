@@ -142,6 +142,15 @@ class AppSettings(context: Context) {
         get() = prefs.getString("last_recap_month", "") ?: ""
         set(v) = prefs.edit().putString("last_recap_month", v).apply()
 
+    /** Découpage des mois : CALENDAR, AUTO (de paie à paie) ou FIXED. */
+    var payCycleMode: String
+        get() = prefs.getString("pay_cycle_mode", "AUTO") ?: "AUTO"
+        set(v) = prefs.edit().putString("pay_cycle_mode", v).apply()
+
+    var payCycleDay: Int
+        get() = prefs.getInt("pay_cycle_day", 1)
+        set(v) = prefs.edit().putInt("pay_cycle_day", v).apply()
+
     /** Mois (AAAA-MM) où la proposition du pilote d'épargne a été traitée. */
     var savingsPilotDone: String
         get() = prefs.getString("savings_pilot_done", "") ?: ""

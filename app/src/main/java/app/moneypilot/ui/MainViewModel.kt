@@ -49,6 +49,7 @@ sealed interface Route {
     data object Coach : Route
     data object Forecast : Route
     data object Report : Route
+    data object Cycle : Route
     data object Investments : Route
     data object Subscriptions : Route
     data object People : Route
@@ -97,6 +98,25 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     val bankLinks: StateFlow<List<BankLinkEntity>> = share(repo.bankLinks)
 
     val month = MutableStateFlow(YearMonth.now())
+    private var monthChosen = false
+    fun setMonth(m: YearMonth) { monthChosen = true; month.value = m }
+
+    /** Réglage du cycle (posé par l'activité depuis AppSettings). */
+    val cycleMode = MutableStateFlow(app.moneypilot.domain.PayCycle.Mode.AUTO)
+    val cycleDay = MutableStateFlow(1)
+    val cycle: StateFlow<app.moneypilot.domain.PayCycle.Config> =
+        kotlinx.coroutines.flow.combine(repo.transactions, repo.categories, cycleMode, cycleDay) { t, c, mode, day ->
+            app.moneypilot.domain.PayCycle.Config(mode, day, if (mode == app.moneypilot.domain.PayCycle.Mode.AUTO) app.moneypilot.domain.PayCycle.detectPaydays(t, c) else emptyList())
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, app.moneypilot.domain.PayCycle.Config())
+
+    /** Cycle en cours (nommé par son mois). */
+    fun currentMonth(): YearMonth = app.moneypilot.domain.PayCycle.monthOf(LocalDate.now(), cycle.value)
+
+    init {
+        viewModelScope.launch {
+            cycle.collect { if (!monthChosen) month.value = app.moneypilot.domain.PayCycle.monthOf(LocalDate.now(), it) }
+        }
+    }
     val tab = MutableStateFlow(Tab.HOME)
     val stack = MutableStateFlow<List<Route>>(emptyList())
     val importSession = MutableStateFlow<ImportSession?>(null)

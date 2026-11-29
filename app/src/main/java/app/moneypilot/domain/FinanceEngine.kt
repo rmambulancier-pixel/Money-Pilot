@@ -161,6 +161,52 @@ object FinanceEngine {
         )
     }
 
+    // ---------- Même calculs sur une période quelconque (cycle de paie) ----------
+
+    private fun TransactionEntity.inRange(r: DateRange) = LocalDate.ofEpochDay(dateEpochDay) in r
+
+    fun monthSummary(txs: List<TransactionEntity>, range: DateRange): MonthSummary {
+        var income = 0L
+        var expense = 0L
+        for (t in txs) {
+            if (!t.isActive() || !t.inRange(range)) continue
+            when (t.kind) {
+                TxKind.INCOME -> income += t.amountCents
+                TxKind.EXPENSE -> expense += -t.amountCents
+                TxKind.TRANSFER -> Unit
+            }
+        }
+        return MonthSummary(income, expense)
+    }
+
+    fun expensesByCategory(txs: List<TransactionEntity>, range: DateRange): Map<Long?, Long> =
+        txs.asSequence()
+            .filter { it.isActive() && it.kind == TxKind.EXPENSE && it.inRange(range) }
+            .groupBy { it.categoryId }
+            .mapValues { (_, l) -> l.sumOf { -it.amountCents } }
+
+    fun budgetStatuses(budgets: List<BudgetEntity>, txs: List<TransactionEntity>, range: DateRange): List<BudgetStatus> {
+        val spent = expensesByCategory(txs, range)
+        return budgets.map { BudgetStatus(it.categoryId, it.monthlyLimitCents, spent[it.categoryId] ?: 0L) }
+    }
+
+    /** Échéances qui tombent dans la période ; « payée » garde le sens du mois civil de l'échéance. */
+    fun occurrences(rules: List<RecurringRuleEntity>, txs: List<TransactionEntity>, range: DateRange): List<Occurrence> {
+        val months = generateSequence(YearMonth.from(range.start)) { it.plusMonths(1) }.takeWhile { !it.isAfter(YearMonth.from(range.end)) }.toList()
+        return months.flatMap { m ->
+            rules.mapNotNull { r -> occurrenceDate(r, m)?.takeIf { it in range }?.let { Occurrence(r, it, isPaid(r, m, txs)) } }
+        }.sortedBy { it.date }
+    }
+
+    fun forecast(txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, range: DateRange, today: LocalDate?): Forecast {
+        val occ = occurrences(rules, txs, range).filter { !it.paid && (today == null || !it.date.isBefore(today.minusDays(MISSED_AFTER_DAYS))) }
+        return Forecast(
+            summary = monthSummary(txs, range),
+            pendingIncomeCents = occ.filter { it.rule.kind == TxKind.INCOME }.sumOf { it.rule.amountCents },
+            pendingExpenseCents = occ.filter { it.rule.kind == TxKind.EXPENSE }.sumOf { it.rule.amountCents },
+        )
+    }
+
     /** Prochaines échéances non payées à partir d'aujourd'hui, sur le mois courant et le suivant. */
     fun upcoming(
         rules: List<RecurringRuleEntity>,

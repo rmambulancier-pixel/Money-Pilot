@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,7 +72,12 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
 }
 
 @Composable
-fun MonthSelector(month: YearMonth, onChange: (YearMonth) -> Unit) {
+fun MonthSelector(
+    month: YearMonth,
+    range: app.moneypilot.domain.DateRange? = null,
+    current: YearMonth = YearMonth.now(),
+    onChange: (YearMonth) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -80,8 +86,12 @@ fun MonthSelector(month: YearMonth, onChange: (YearMonth) -> Unit) {
         IconButton(onClick = { onChange(month.minusMonths(1)) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mois précédent")
         }
-        TextButton(onClick = { onChange(YearMonth.now()) }) {
-            Text(month.fr(), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { onChange(current) }) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(month.fr(), style = MaterialTheme.typography.titleMedium)
+                val sub = range?.let { app.moneypilot.domain.PayCycle.label(it) }.orEmpty()
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         IconButton(onClick = { onChange(month.plusMonths(1)) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Mois suivant")
@@ -182,23 +192,44 @@ fun ConfirmDialog(
     )
 }
 
+/** Carte de base : coins de 20 dp, fond de surface, sans ombre. */
+@Composable
+fun MpCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    padding: androidx.compose.ui.unit.Dp = 16.dp,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = container)
+    val inner: @Composable () -> Unit = { Column(Modifier.fillMaxWidth().padding(padding), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
+    if (onClick != null) Card(onClick = onClick, modifier = modifier, colors = colors) { inner() }
+    else Card(modifier = modifier, colors = colors) { inner() }
+}
+
 @Composable
 fun StatCard(title: String, value: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, subtitle: String? = null) {
-    Card(modifier) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = color)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
+    MpCard(modifier, padding = 14.dp) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @Composable
-fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
-    )
+fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+/** Période affichée pour ce mois : mois civil ou cycle de paie, selon le réglage. */
+@Composable
+fun rememberPeriod(vm: app.moneypilot.ui.MainViewModel, month: YearMonth): app.moneypilot.domain.DateRange {
+    val cfg by vm.cycle.collectAsStateWithLifecycle()
+    return remember(cfg, month) { app.moneypilot.domain.PayCycle.range(month, cfg, java.time.LocalDate.now()) }
 }

@@ -69,13 +69,14 @@ fun OperationsScreen(vm: MainViewModel) {
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
+    val period = app.moneypilot.ui.components.rememberPeriod(vm, month)
     var walletFilter by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val walletName = remember(wallets) { wallets.associate { it.id to it.name } }
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.trim().length >= 2
-    val list = remember(txs, month, walletFilter, query, catName) {
+    val list = remember(txs, period, walletFilter, query, catName) {
         if (searching) {
             // Recherche sur tous les mois : libellé, note, catégorie ou montant (« 21,99 »).
             val q = app.moneypilot.domain.Text.fold(query)
@@ -87,7 +88,7 @@ fun OperationsScreen(vm: MainViewModel) {
             }.take(300)
         } else txs.filter {
             val d = LocalDate.ofEpochDay(it.dateEpochDay)
-            YearMonth.from(d) == month && (walletFilter == null || it.walletId == walletFilter)
+            d in period && (walletFilter == null || it.walletId == walletFilter)
         }
     }
     // En vue « tous portefeuilles », un virement est affiché une seule fois (jambe débit).
@@ -96,7 +97,7 @@ fun OperationsScreen(vm: MainViewModel) {
     }
     val summary = remember(list, searching) {
         if (searching) app.moneypilot.domain.StatsEngine.totals(list, app.moneypilot.domain.DateRange(LocalDate.MIN, LocalDate.MAX)).let { FinanceEngine.MonthSummary(it.incomeCents, it.expenseCents) }
-        else FinanceEngine.monthSummary(list, month)
+        else FinanceEngine.monthSummary(list, period)
     }
     val byDay = remember(shown) { shown.groupBy { it.dateEpochDay } }
 
@@ -112,7 +113,7 @@ fun OperationsScreen(vm: MainViewModel) {
                 OutlinedTextField(query, { query = it }, placeholder = { Text("Rechercher : marchand, catégorie, montant…") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            if (!searching) item { MonthSelector(month) { vm.month.value = it } }
+            if (!searching) item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             else item { Text("${list.size} résultat(s) sur tout l'historique", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

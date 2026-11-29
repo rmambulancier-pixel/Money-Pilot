@@ -94,8 +94,8 @@ object StatsEngine {
     }
 
     /** Barres de dépenses : 7 jours (semaine), semaines du mois, ou 12 mois (année). */
-    fun spendingBars(txs: List<TransactionEntity>, type: PeriodType, anchor: LocalDate, today: LocalDate): List<Bar> {
-        val r = range(type, anchor)
+    fun spendingBars(txs: List<TransactionEntity>, type: PeriodType, anchor: LocalDate, today: LocalDate, period: DateRange? = null): List<Bar> {
+        val r = period ?: range(type, anchor)
         val exp = txs.filter { it.ok() && it.kind == TxKind.EXPENSE && it.date() in r }
         return when (type) {
             PeriodType.WEEK -> (0L until 7L).map { i ->
@@ -105,7 +105,7 @@ object StatsEngine {
             }
             PeriodType.MONTH -> {
                 // Semaines calendaires S1..S5 (S1 = jours 1 à 7, etc.)
-                val weeks = ((r.end.dayOfMonth - 1) / 7) + 1
+                val weeks = ((r.days - 1) / 7 + 1).toInt()
                 (0 until weeks).map { w ->
                     val from = r.start.plusDays(w * 7L)
                     val to = minOf(from.plusDays(6), r.end)
@@ -138,6 +138,12 @@ object StatsEngine {
      * Montant sûr à dépenser par jour jusqu'à la fin du mois :
      * reste à vivre prévisionnel / jours restants (aujourd'hui inclus). Jamais négatif.
      */
+    /** Montant sûr par jour jusqu'à la fin de la période (veille de la prochaine paie). */
+    fun safePerDay(projectedCents: Long, today: LocalDate, end: LocalDate): Long {
+        val daysLeft = (java.time.temporal.ChronoUnit.DAYS.between(today, end) + 1).coerceAtLeast(1)
+        return if (projectedCents <= 0) 0 else projectedCents / daysLeft
+    }
+
     fun safePerDay(projectedCents: Long, today: LocalDate): Long {
         val daysLeft = YearMonth.from(today).lengthOfMonth() - today.dayOfMonth + 1
         return if (projectedCents <= 0) 0 else projectedCents / daysLeft

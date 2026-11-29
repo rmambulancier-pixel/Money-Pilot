@@ -5,7 +5,9 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -131,19 +136,20 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val pilot = remember(wallets, txs, forecasts) { app.moneypilot.domain.SavingsPilot.suggest(wallets, txs, forecasts.householdOrSingle(), today) }
     var pilotDone by remember { mutableStateOf(settings.savingsPilotDone) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val isCurrentMonth = month == YearMonth.from(today)
+    val period = app.moneypilot.ui.components.rememberPeriod(vm, month)
+    val isCurrentMonth = today in period
 
     val balances = remember(wallets, txs) { FinanceEngine.balances(wallets, txs) }
     val available = remember(wallets, txs) { FinanceEngine.availableBalance(wallets, txs) }
     val total = remember(wallets, txs) { FinanceEngine.totalBalance(wallets, txs) }
-    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month, today) }
+    val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, today) }
     val upcoming = remember(rules, txs) { FinanceEngine.upcoming(rules, txs, today, hideMissed = true) }
     val missed = remember(rules, txs) { FinanceEngine.missed(rules, txs, today) }
-    val budgetAlerts = remember(budgets, txs, month) {
-        FinanceEngine.budgetStatuses(budgets, txs, month).filter { it.ratio >= 0.8f }.sortedByDescending { it.ratio }
+    val budgetAlerts = remember(budgets, txs, period) {
+        FinanceEngine.budgetStatuses(budgets, txs, period).filter { it.ratio >= 0.8f }.sortedByDescending { it.ratio }
     }
-    val needsWants = remember(txs, cats, month) {
-        StatsEngine.needsWants(txs, cats, StatsEngine.range(PeriodType.MONTH, month.atDay(1)))
+    val needsWants = remember(txs, cats, period) {
+        StatsEngine.needsWants(txs, cats, period)
     }
     val activeGoals = remember(goals, wallets, txs) {
         goals.filter { !it.archived }.map { StatsEngine.goalProgress(it, wallets, txs, today) }
@@ -151,8 +157,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val catName = remember(cats) { cats.associate { it.id to it.name } }
     val daysSinceBackup = if (lastBackupAt == 0L) null else TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - lastBackupAt)
     val hasData = txs.isNotEmpty()
-    val alerts = remember(wallets, cats, txs, budgets, rules, links) {
-        app.moneypilot.domain.Alerts.compute(wallets, cats, txs, budgets, rules, links, today, System.currentTimeMillis())
+    val cycleCfg by vm.cycle.collectAsStateWithLifecycle()
+    val alerts = remember(wallets, cats, txs, budgets, rules, links, cycleCfg) {
+        app.moneypilot.domain.Alerts.compute(wallets, cats, txs, budgets, rules, links, today, System.currentTimeMillis(), cycleCfg)
     }
     val coach = remember(wallets, cats, txs, budgets) { app.moneypilot.domain.Insights.report(wallets, cats, txs, budgets, today) }
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
@@ -370,24 +377,49 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 }
             }
         }
-        item { MonthSelector(month) { vm.month.value = it } }
+        item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
 
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isCurrentMonth) {
-                    // Les paiements en attente sont déjà dépensés : on les retire du montant sûr.
-                    val perDay = StatsEngine.safePerDay(forecast.projectedCents + pendingOps.values.flatten().sumOf { it.amountCents } +
-                        liveUncovered.sumOf { it.amountCents }, today)
-                    val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text("Sûr à dépenser par jour", style = MaterialTheme.typography.labelLarge)
-                            Text(Money.format(perDay), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("pendant $daysLeft jour${if (daysLeft > 1) "s" else ""}, échéances à venir déduites" +
-                                if (liveUncovered.isNotEmpty()) ", paiements en direct compris" else "",
-                                style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val pendingLive = pendingOps.values.flatten().sumOf { it.amountCents } + liveUncovered.sumOf { it.amountCents }
+                // Les paiements en attente sont déjà dépensés : on les retire du montant sûr.
+                val perDay = StatsEngine.safePerDay(forecast.projectedCents + pendingLive, today, period.end)
+                val daysLeft = (java.time.temporal.ChronoUnit.DAYS.between(today, period.end) + 1).toInt()
+                HeroCard(
+                    isCurrent = isCurrentMonth,
+                    perDay = perDay,
+                    daysLeft = daysLeft,
+                    period = period,
+                    today = today,
+                    net = forecast.realCents,
+                    live = liveUncovered.isNotEmpty(),
+                    last7 = remember(txs) { lastDays(txs, today, 7) },
+                    onCycle = { vm.push(Route.Cycle) },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard("Disponible", Money.format(available), Modifier.weight(1f), subtitle = "comptes courants")
+                    StatCard("Patrimoine", Money.format(total), Modifier.weight(1f), subtitle = "épargne comprise")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard("Entrées", Money.format(forecast.summary.incomeCents), Modifier.weight(1f), color = incomeColor())
+                    StatCard("Sorties", Money.format(forecast.summary.expenseCents), Modifier.weight(1f), color = expenseColor())
+                }
+                app.moneypilot.ui.components.MpCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (isCurrentMonth) "Reste à vivre prévu" else "Solde du mois", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val v = if (isCurrentMonth) forecast.projectedCents else forecast.realCents
+                            Text(Money.format(v), style = MaterialTheme.typography.titleLarge, color = if (v < 0) expenseColor() else incomeColor())
+                        }
+                        if (isCurrentMonth) Column(horizontalAlignment = Alignment.End) {
+                            Text("constaté ${Money.format(forecast.realCents)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("échéances à venir ${Money.format(forecast.pendingIncomeCents - forecast.pendingExpenseCents, signed = true)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+                if (isCurrentMonth) {
                     // Prévision : le compte le plus menacé d'abord.
                     val worst = forecasts.householdOrSingle()
                     if (worst != null) {
@@ -396,7 +428,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                         val margin = worst.marginCents?.let { " (précision constatée ± ${Money.format(it)})" } ?: ""
                         Card(Modifier.fillMaxWidth().clickable { vm.push(Route.Forecast) },
                             colors = CardDefaults.cardColors(containerColor = if (risk != null && risk.date.isBefore(today.plusDays(31))) MaterialTheme.colorScheme.errorContainer
-                                else MaterialTheme.colorScheme.surfaceVariant)) {
+                                else MaterialTheme.colorScheme.surfaceContainer)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text("Solde prévu", style = MaterialTheme.typography.labelLarge)
                                 Text(when {
@@ -439,28 +471,10 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCard("Disponible", Money.format(available), Modifier.weight(1f), subtitle = "hors épargne")
-                    StatCard("Total", Money.format(total), Modifier.weight(1f), subtitle = "tous comptes")
+                    QuickAction("Dépense", Icons.Filled.ShoppingCart, Modifier.weight(1f)) { vm.push(Route.TxEditor(expense = true)) }
+                    QuickAction("Revenu", Icons.Filled.Add, Modifier.weight(1f)) { vm.push(Route.TxEditor(expense = false)) }
+                    QuickAction("Virement", Icons.Filled.Refresh, Modifier.weight(1f)) { vm.push(Route.TransferEditor()) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCard("Revenus", Money.format(forecast.summary.incomeCents), Modifier.weight(1f), color = incomeColor())
-                    StatCard("Dépenses", Money.format(forecast.summary.expenseCents), Modifier.weight(1f), color = expenseColor())
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatCard(if (isCurrentMonth) "Reste à vivre constaté" else "Solde du mois", Money.format(forecast.realCents), Modifier.weight(1f),
-                        subtitle = if (isCurrentMonth) null else "entrées − sorties",
-                        color = if (forecast.realCents < 0) expenseColor() else incomeColor())
-                    StatCard("Reste à vivre prévu", Money.format(forecast.projectedCents), Modifier.weight(1f),
-                        color = if (forecast.projectedCents < 0) expenseColor() else incomeColor(), subtitle = "avec échéances")
-                }
-            }
-        }
-
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { vm.push(Route.TxEditor(expense = true)) }, Modifier.weight(1f)) { Text("Dépense") }
-                FilledTonalButton(onClick = { vm.push(Route.TxEditor(expense = false)) }, Modifier.weight(1f)) { Text("Revenu") }
-                FilledTonalButton(onClick = { vm.push(Route.TransferEditor()) }, Modifier.weight(1f)) { Text("Virement") }
             }
         }
 
@@ -481,16 +495,23 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             }
         }
 
-        item { SectionTitle("Portefeuilles") }
+        item { SectionTitle("Portefeuilles", "Tout voir") { vm.push(Route.Wallets) } }
         // Un portefeuille vide, jamais utilisé et non relié à la banque n'encombre pas l'accueil (il reste dans Plus → Portefeuilles).
         val used = txs.map { it.walletId }.toSet() + links.map { it.walletId }
-        items(wallets.filter { !it.archived && (it.id in used || (balances[it.id] ?: 0L) != 0L || wallets.size <= 2) }, key = { "w${it.id}" }) { w ->
-            ListItem(
-                headlineContent = { Text(w.name) },
-                supportingContent = { Text(w.type.label) },
-                trailingContent = { Text(Money.format(balances[w.id] ?: 0L), style = MaterialTheme.typography.titleMedium) },
-                modifier = Modifier.clickable { vm.push(Route.Wallets) },
-            )
+        val shownWallets = wallets.filter { !it.archived && (it.id in used || (balances[it.id] ?: 0L) != 0L || wallets.size <= 2) }
+        item {
+            app.moneypilot.ui.components.MpCard(Modifier.padding(horizontal = 16.dp), padding = 4.dp) {
+                shownWallets.forEachIndexed { i, w ->
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    ListItem(
+                        headlineContent = { Text(w.name) },
+                        supportingContent = { Text(w.type.label) },
+                        trailingContent = { Text(Money.format(balances[w.id] ?: 0L), style = MaterialTheme.typography.titleMedium) },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        modifier = Modifier.clickable { vm.push(Route.Wallets) },
+                    )
+                }
+            }
         }
 
         if (activeGoals.isNotEmpty()) {
@@ -605,5 +626,77 @@ private fun SavingsSetupCard(vm: MainViewModel, settings: app.moneypilot.AppSett
             },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Plus tard") } },
         )
+    }
+}
+
+
+/** Dépenses (montants positifs) des n derniers jours, du plus ancien à aujourd'hui. */
+private fun lastDays(txs: List<app.moneypilot.data.db.TransactionEntity>, today: LocalDate, n: Int): List<Pair<LocalDate, Long>> {
+    val from = today.minusDays(n - 1L).toEpochDay()
+    val byDay = txs.asSequence().filter { it.deletedAt == null && it.kind == TxKind.EXPENSE && it.dateEpochDay in from..today.toEpochDay() }
+        .groupBy { it.dateEpochDay }.mapValues { (_, l) -> -l.sumOf { it.amountCents } }
+    return (0 until n).map { i -> today.minusDays(n - 1L - i).let { it to (byDay[it.toEpochDay()] ?: 0L) } }
+}
+
+private val DAY_INITIAL = arrayOf("L", "M", "M", "J", "V", "S", "D")
+
+@Composable
+private fun HeroCard(
+    isCurrent: Boolean, perDay: Long, daysLeft: Int, period: app.moneypilot.domain.DateRange, today: LocalDate,
+    net: Long, live: Boolean, last7: List<Pair<LocalDate, Long>>, onCycle: () -> Unit,
+) {
+    val dark = app.moneypilot.ui.theme.isDarkUi()
+    val brush = androidx.compose.ui.graphics.Brush.linearGradient(
+        if (dark) listOf(app.moneypilot.ui.theme.HeroStartDark, app.moneypilot.ui.theme.HeroEndDark)
+        else listOf(app.moneypilot.ui.theme.HeroStart, app.moneypilot.ui.theme.HeroEnd))
+    val white = androidx.compose.ui.graphics.Color.White
+    val soft = white.copy(alpha = 0.78f)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(brush).clickable(onClick = onCycle).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (isCurrent) {
+            Text("Sûr à dépenser par jour", style = MaterialTheme.typography.labelLarge, color = soft)
+            Text(Money.format(perDay), style = MaterialTheme.typography.displaySmall, color = white)
+            Text("jusqu'au ${app.moneypilot.domain.PayCycle.short(period.end)} · $daysLeft jour${if (daysLeft > 1) "s" else ""}, échéances déduites" +
+                if (live) ", paiements en direct compris" else "", style = MaterialTheme.typography.bodySmall, color = soft)
+            val total = period.days.toFloat()
+            val done = (java.time.temporal.ChronoUnit.DAYS.between(period.start, today) + 1).toFloat()
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(progress = { (done / total).coerceIn(0f, 1f) }, color = white, trackColor = white.copy(alpha = 0.25f),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)), drawStopIndicator = {})
+            Row(Modifier.fillMaxWidth()) {
+                Text("Paie du ${app.moneypilot.domain.PayCycle.short(period.start)}", style = MaterialTheme.typography.labelSmall, color = soft, modifier = Modifier.weight(1f))
+                Text("jour ${done.toInt()} sur ${total.toInt()}", style = MaterialTheme.typography.labelSmall, color = soft)
+            }
+            Spacer(Modifier.height(10.dp))
+            val max = (last7.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
+            Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                last7.forEach { (d, v) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val over = perDay > 0 && v > perDay
+                        Spacer(Modifier.fillMaxWidth().height((44f * v / max).coerceAtLeast(3f).dp).clip(RoundedCornerShape(4.dp))
+                            .background(if (over) androidx.compose.ui.graphics.Color(0xFFFFC2C2) else white.copy(alpha = if (d == today) 1f else 0.55f)))
+                        Text(DAY_INITIAL[d.dayOfWeek.value - 1], style = MaterialTheme.typography.labelSmall, color = soft)
+                    }
+                }
+            }
+            Text("Dépenses des 7 derniers jours : ${Money.format(last7.sumOf { it.second })}", style = MaterialTheme.typography.labelSmall, color = soft)
+        } else {
+            Text(if (period.end.isBefore(today)) "Bilan de la période" else "Période à venir", style = MaterialTheme.typography.labelLarge, color = soft)
+            Text(Money.format(net, signed = true), style = MaterialTheme.typography.displaySmall, color = white)
+            Text(app.moneypilot.domain.PayCycle.label(period).ifEmpty { "mois civil" } + " · entrées − sorties", style = MaterialTheme.typography.bodySmall, color = soft)
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    app.moneypilot.ui.components.MpCard(modifier, onClick = onClick, padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.padding(3.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

@@ -30,8 +30,8 @@ android {
         applicationId = "app.moneypilot"
         minSdk = 30
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.8.1"
+        versionCode = 29
+        versionName = "0.9.0"
     }
 
     signingConfigs {
@@ -70,6 +70,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -110,4 +114,22 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     testImplementation("junit:junit:4.13.2")
+    // Rendu des écrans en image, sans téléphone (Robolectric + Roborazzi) : lancé seulement avec -Pscreens=true.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.50.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.50.0")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.room:room-testing:2.6.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("screens", (project.findProperty("screens") ?: "false").toString())
+    systemProperty("screens.dark", (project.findProperty("dark") ?: "false").toString())
+    systemProperty("roborazzi.test.record", "true")
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    // Dépôt de téléchargement du système Android simulé (miroir possible en local : -ProbolectricRepo=…).
+    project.findProperty("robolectricRepo")?.let { systemProperty("robolectric.dependency.repo.url", it.toString()) }
+    maxHeapSize = "2g"
 }

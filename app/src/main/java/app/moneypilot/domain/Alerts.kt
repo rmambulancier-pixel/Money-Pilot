@@ -14,20 +14,21 @@ object Alerts {
     fun compute(
         wallets: List<WalletEntity>, cats: List<CategoryEntity>, txs: List<TransactionEntity>, budgets: List<BudgetEntity>,
         rules: List<RecurringRuleEntity>, links: List<BankLinkEntity>, today: LocalDate, nowMillis: Long,
+        cycle: PayCycle.Config = PayCycle.Config(PayCycle.Mode.CALENDAR),
     ): List<String> {
         val out = mutableListOf<String>()
-        val month = YearMonth.from(today)
+        val period = PayCycle.range(PayCycle.monthOf(today, cycle), cycle, today)
         val name = cats.associate { it.id to it.name }
-        FinanceEngine.budgetStatuses(budgets, txs, month).filter { it.exceeded }.forEach {
+        FinanceEngine.budgetStatuses(budgets, txs, period).filter { it.exceeded }.forEach {
             out += "Budget ${name[it.categoryId] ?: "?"} dépassé de ${Money.format(-it.remainingCents)}"
         }
         FinanceEngine.upcoming(rules, txs, today, limit = 30, hideMissed = true)
             .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(2)) }
             .forEach { out += "${it.rule.label} : ${Money.format(it.rule.amountCents)} le ${it.date.dayOfMonth}/${it.date.monthValue}" }
-        val f = FinanceEngine.forecast(txs, rules, month, today)
+        val f = FinanceEngine.forecast(txs, rules, period, today)
         val available = FinanceEngine.availableBalance(wallets, txs)
         if (f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
-            out += "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer ce mois (${Money.format(f.pendingExpenseCents)})"
+            out += "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer d'ici la prochaine paie (${Money.format(f.pendingExpenseCents)})"
         }
         Insights.priceIncreases(txs, cats, today).filter { today.toEpochDay() - it.dateEpochDay <= 31 }.forEach {
             out += if (it.duplicate) "Deux prélèvements ${it.label} en moins de 3 semaines (${Money.format(it.beforeCents)} et ${Money.format(it.afterCents)}) : deux abonnements actifs ?"

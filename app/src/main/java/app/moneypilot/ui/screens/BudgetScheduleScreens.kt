@@ -76,9 +76,10 @@ fun BudgetsScreen(vm: MainViewModel) {
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
+    val period = app.moneypilot.ui.components.rememberPeriod(vm, month)
     var editing by remember { mutableStateOf<CategoryEntity?>(null) }
 
-    val spent = remember(txs, month) { FinanceEngine.expensesByCategory(txs, month) }
+    val spent = remember(txs, period) { FinanceEngine.expensesByCategory(txs, period) }
     val limits = remember(budgets) { budgets.associate { it.categoryId to it.monthlyLimitCents } }
     val expenseCats = cats.filter { it.kind == CategoryKind.EXPENSE && (!it.archived || limits.containsKey(it.id)) }
     val withBudget = expenseCats.filter { limits.containsKey(it.id) }
@@ -87,7 +88,7 @@ fun BudgetsScreen(vm: MainViewModel) {
     val totalSpent = withBudget.sumOf { spent[it.id] ?: 0L }
 
     LazyColumn(Modifier.fillMaxSize()) {
-        item { MonthSelector(month) { vm.month.value = it } }
+        item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
         if (withBudget.isNotEmpty()) {
             item {
                 Text(
@@ -161,10 +162,11 @@ fun ScheduleScreen(vm: MainViewModel) {
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
+    val period = app.moneypilot.ui.components.rememberPeriod(vm, month)
     var paying by remember { mutableStateOf<FinanceEngine.Occurrence?>(null) }
 
-    val occ = remember(rules, txs, month) { FinanceEngine.occurrences(rules, txs, month) }
-    val forecast = remember(txs, rules, month) { FinanceEngine.forecast(txs, rules, month, java.time.LocalDate.now()) }
+    val occ = remember(rules, txs, period) { FinanceEngine.occurrences(rules, txs, period) }
+    val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, java.time.LocalDate.now()) }
 
     Scaffold(
         topBar = { BackTopBar("Échéances", vm::pop) },
@@ -173,7 +175,7 @@ fun ScheduleScreen(vm: MainViewModel) {
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
-            item { MonthSelector(month) { vm.month.value = it } }
+            item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Charges restant à payer : ${Money.format(forecast.pendingExpenseCents)}", color = expenseColor())
@@ -185,7 +187,7 @@ fun ScheduleScreen(vm: MainViewModel) {
                 Text("Aucune échéance ce mois-ci. Ajoutez loyer, abonnements, crédits ou salaire avec le bouton +.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(occ, key = { "o${it.rule.id}" }) { o ->
+            items(occ, key = { "o${it.rule.id}-${it.date}" }) { o ->
                 ListItem(
                     headlineContent = { Text(o.rule.label) },
                     supportingContent = { Text(o.date.frShort() + if (o.paid) " · réglée" else " · à venir") },

@@ -33,6 +33,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -92,41 +95,60 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun MoreScreen(vm: MainViewModel) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { SectionTitle("Suivi") }
-        item { MoreItem("Coach", "Score, priorités, abonnements, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) } }
-        item { MoreItem("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) } }
-        item { MoreItem("Abonnements", "Total mensuel, doublons, résiliation", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Subscriptions) } }
-        item { MoreItem("Proches", "Versé et reçu avec chacun : famille, enfants", Icons.Filled.AccountBox) { vm.push(Route.People) } }
-        item { MoreItem("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) } }
-        item { MoreItem("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) } }
-        item { SectionTitle("Banque") }
-        item { MoreItem("Paiements en direct", "Lire les notifications Revolut pour un solde à la seconde", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.LiveOps) } }
-        item { MoreItem("Placements", "Courtage, robo-advisor, cryptos : valeur et gain", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Investments) } }
-        item { MoreItem("Connexion bancaire", "Synchroniser via Enable Banking (DSP2)", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.Bank) } }
-        item { MoreItem("Importer un relevé", "Fichier OFX ou CSV, sans connexion", app.moneypilot.ui.components.MpIcons.Upload) { vm.push(Route.Import) } }
-        item { SectionTitle("Données") }
-        item { MoreItem("IA du téléphone", "Gemini Nano, sur l'appareil : questions, catégories, bilan", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) } }
-        item { MoreItem("Portefeuilles", "Comptes, espèces, épargne", Icons.Filled.AccountBox) { vm.push(Route.Wallets) } }
-        item { MoreItem("Catégories", "Besoins ou envies, règles apprises", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) } }
-        item { MoreItem("À catégoriser", "Classer les opérations par marchand", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categorize) } }
-        item { MoreItem("Corbeille", "Restaurer une opération supprimée", Icons.Filled.Delete) { vm.push(Route.Trash) } }
-        item { SectionTitle("Protection") }
-        item { MoreItem("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) } }
-        item { MoreItem("Sécurité", "Verrouillage, captures d'écran", Icons.Filled.Lock) { vm.push(Route.Security) } }
-        item { MoreItem("Signaler un problème", "Fichier de diagnostic à envoyer, sans montant", Icons.Filled.Info) { vm.push(Route.Report) } }
-        item { MoreItem("À propos", "Version ${BuildConfig.VERSION_NAME}", Icons.Filled.Info) { vm.push(Route.About) } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+        item { MoreGroup("Comprendre", listOf(
+            MoreEntry("Coach", "Score, priorités, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) },
+            MoreEntry("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) },
+            MoreEntry("Abonnements", "Total mensuel, doublons, résiliation", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Subscriptions) },
+            MoreEntry("Proches", "Versé et reçu avec chacun", Icons.Filled.AccountBox) { vm.push(Route.People) },
+            MoreEntry("IA du téléphone", "Gemini Nano, sur l'appareil", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) },
+        )) }
+        item { MoreGroup("Planifier", listOf(
+            MoreEntry("Mois et paie", "Caler les mois sur ton salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Cycle) },
+            MoreEntry("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) },
+            MoreEntry("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) },
+        )) }
+        item { MoreGroup("Comptes et données", listOf(
+            MoreEntry("Connexion bancaire", "Synchroniser via Enable Banking (DSP2)", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.Bank) },
+            MoreEntry("Paiements en direct", "Notifications Revolut, solde à la seconde", app.moneypilot.ui.components.MpIcons.Bank) { vm.push(Route.LiveOps) },
+            MoreEntry("Placements", "Courtage, robo-advisor, cryptos", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Investments) },
+            MoreEntry("Portefeuilles", "Comptes, espèces, épargne", Icons.Filled.AccountBox) { vm.push(Route.Wallets) },
+            MoreEntry("Catégories", "Besoins ou envies, règles apprises", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categories) },
+            MoreEntry("À catégoriser", "Classer les opérations par marchand", Icons.AutoMirrored.Filled.List) { vm.push(Route.Categorize) },
+            MoreEntry("Importer un relevé", "Fichier OFX ou CSV, sans connexion", app.moneypilot.ui.components.MpIcons.Upload) { vm.push(Route.Import) },
+            MoreEntry("Corbeille", "Restaurer une opération supprimée", Icons.Filled.Delete) { vm.push(Route.Trash) },
+        )) }
+        item { MoreGroup("Protection", listOf(
+            MoreEntry("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) },
+            MoreEntry("Sécurité", "Verrouillage, captures d'écran", Icons.Filled.Lock) { vm.push(Route.Security) },
+            MoreEntry("Signaler un problème", "Diagnostic à envoyer, sans montant", Icons.Filled.Info) { vm.push(Route.Report) },
+            MoreEntry("À propos", "Version ${BuildConfig.VERSION_NAME}", Icons.Filled.Info) { vm.push(Route.About) },
+        )) }
     }
 }
 
+private class MoreEntry(val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val onClick: () -> Unit)
+
 @Composable
-private fun MoreItem(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+private fun MoreGroup(title: String, entries: List<MoreEntry>) {
+    SectionTitle(title)
+    app.moneypilot.ui.components.MpCard(Modifier.padding(horizontal = 16.dp), padding = 4.dp) {
+        entries.forEachIndexed { i, e ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            ListItem(
+                headlineContent = { Text(e.title) },
+                supportingContent = { Text(e.subtitle) },
+                leadingContent = {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(e.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp)) }
+                },
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                modifier = Modifier.clickable(onClick = e.onClick),
+            )
+        }
+    }
 }
 
 // ======================= PORTEFEUILLES =======================

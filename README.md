@@ -3,7 +3,13 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.8.1**
+Version actuelle : **0.9.0**
+
+## Nouveautés de la v0.9.0
+
+- Mois aligné sur la paie : détection des dates de salaire, cycle de paie à paie (ou jour fixe, ou mois civil) dans Plus → Mois et paie. Accueil, opérations, budgets, échéances, stats et alertes suivent le cycle ; le coach et le bilan restent en mois civils.
+- Nouveau design : palette de marque fixe (clair et sombre), cartes arrondies, grande carte « sûr à dépenser » avec avancement du cycle et dépenses des 7 derniers jours, menu Plus en quatre rubriques.
+- Rendu des écrans sans téléphone (Robolectric + Roborazzi) : `./gradlew testDebugUnitTest --tests '*ScreensTest*' -Pscreens=true [-Pdark=true]`, images dans `app/build/screens/`, données fictives.
 
 ## Nouveautés de la v0.3
 
@@ -112,7 +118,7 @@ Le schéma de base est exporté dans `app/schemas/`. Toute évolution passera pa
 
 ## Versions
 
-AGP 8.7.3, Gradle 8.11.1, Kotlin 2.0.21, KSP 2.0.21-1.0.28, Compose BOM 2024.12.01, Room 2.6.1, SQLCipher 4.6.1, compileSdk 35, minSdk 30.
+AGP 8.7.3, Gradle 8.11.1, Kotlin 2.1.21, KSP 2.1.21-2.0.2, Compose BOM 2024.12.01, Room 2.6.1, SQLCipher 4.6.1, compileSdk 35, minSdk 30.
 Ensemble volontairement figé et vérifié par compilation. Montée de versions prévue dans un jalon dédié.
 
 ## État de vérification

@@ -1,5 +1,6 @@
 package app.moneypilot
 
+import app.moneypilot.domain.PayCycle
 import app.moneypilot.widget.BalanceWidget
 import app.moneypilot.diag.Diagnostics
 import android.content.Intent
@@ -60,6 +61,7 @@ import app.moneypilot.ui.Tab
 import app.moneypilot.data.bank.BankService
 import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.AboutScreen
+import app.moneypilot.ui.screens.PayCycleScreen
 import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
 import app.moneypilot.ui.screens.ForecastScreen
@@ -227,6 +229,8 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
         LaunchedEffect(Unit) {
             vm.savingsWalletId = { app.settings.savingsWalletId }
+            vm.cycleMode.value = runCatching { PayCycle.Mode.valueOf(app.settings.payCycleMode) }.getOrDefault(PayCycle.Mode.AUTO)
+            vm.cycleDay.value = app.settings.payCycleDay
             vm.investWalletId = { app.settings.investWalletId }
             vm.cleanupSignature = { app.settings.cleanupSignature }
             vm.saveCleanupSignature = { app.settings.cleanupSignature = it }
@@ -304,6 +308,7 @@ class MainActivity : FragmentActivity() {
                     Route.Coach -> CoachScreen(vm)
                     Route.Forecast -> ForecastScreen(vm)
                     Route.Report -> ReportScreen(vm)
+                    Route.Cycle -> PayCycleScreen(vm, app.settings)
                     Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)
                     Route.People -> PeopleScreen(vm)
