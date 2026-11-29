@@ -97,6 +97,7 @@ import java.time.format.DateTimeFormatter
 fun MoreScreen(vm: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item { MoreGroup("Comprendre", listOf(
+            MoreEntry("Économies", "Dépenser moins, mettre de côté, gagner plus", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Savings) },
             MoreEntry("Coach", "Score, priorités, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) },
             MoreEntry("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) },
             MoreEntry("Abonnements", "Total mensuel, doublons, résiliation", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Subscriptions) },
@@ -119,7 +120,7 @@ fun MoreScreen(vm: MainViewModel) {
             MoreEntry("Corbeille", "Restaurer une opération supprimée", Icons.Filled.Delete) { vm.push(Route.Trash) },
         )) }
         item { MoreGroup("Protection", listOf(
-            MoreEntry("Sauvegarde et restauration", "Fichier chiffré par mot de passe", Icons.Filled.Refresh) { vm.push(Route.Backup) },
+            MoreEntry("Sauvegarde et exports", "Fichier chiffré, Excel, rapport PDF", Icons.Filled.Refresh) { vm.push(Route.Backup) },
             MoreEntry("Sécurité", "Verrouillage, captures d'écran", Icons.Filled.Lock) { vm.push(Route.Security) },
             MoreEntry("Signaler un problème", "Diagnostic à envoyer, sans montant", Icons.Filled.Info) { vm.push(Route.Report) },
             MoreEntry("À propos", "Version ${BuildConfig.VERSION_NAME}", Icons.Filled.Info) { vm.push(Route.About) },
@@ -434,6 +435,34 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
             } catch (e: Exception) { vm.toast("Échec de l'export : ${e.message}") }
         }
     }
+    var pendingFile by remember { mutableStateOf<ByteArray?>(null) }
+    fun saveTo(uri: android.net.Uri?, what: String) {
+        val data = pendingFile; pendingFile = null
+        if (uri != null && data != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
+                vm.toast("$what enregistré")
+            } catch (e: Exception) { vm.toast("Échec de l'export : ${e.message}") }
+        }
+    }
+    val createXlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { saveTo(it, "Classeur Excel") }
+    val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { saveTo(it, "Rapport PDF") }
+    fun pdf(previous: Boolean) = scope.launch {
+        vm.toast("Préparation du rapport…")
+        val bytes = withContext(Dispatchers.Default) {
+            val s = vm.repo.snapshot()
+            val today = LocalDate.now()
+            val cfg = vm.cycle.value
+            val cur = app.moneypilot.domain.PayCycle.monthOf(today, cfg).let { if (previous) it.minusMonths(1) else it }
+            val period = app.moneypilot.domain.PayCycle.range(cur, cfg, today)
+            val prev = app.moneypilot.domain.PayCycle.range(cur.minusMonths(1), cfg, today)
+            val plan = app.moneypilot.domain.SavingsPlan.build(s.wallets, s.categories, s.transactions, today,
+                vm.forecasts.value.firstOrNull()?.min?.balanceCents, cfg.paydays)
+            app.moneypilot.export.PdfReport.build("Rapport de ${cur.fr().lowercase()}", period, prev, s.wallets, s.categories, s.transactions, plan) to cur
+        }
+        pendingFile = bytes.first
+        createPdf.launch("moneypilot-rapport-${bytes.second}.pdf")
+    }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -491,9 +520,21 @@ fun BackupScreen(vm: MainViewModel, settings: AppSettings) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Chiffrer et enregistrer le fichier") }
 
-            SectionTitle("Exporter en tableur")
-            Text("Fichier CSV de toutes les opérations, pour Excel ou LibreOffice. Attention : ce fichier n'est PAS chiffré, ne le laisse pas traîner.",
+            SectionTitle("Exporter")
+            Text("Classeur Excel (opérations, totaux par mois et par catégorie), CSV, ou rapport PDF d'une période. " +
+                "Attention : ces fichiers ne sont PAS chiffrés, ne les laisse pas traîner.",
                 style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val s = vm.repo.snapshot()
+                    pendingFile = withContext(Dispatchers.Default) { app.moneypilot.domain.XlsxExport.build(s.transactions, s.wallets, s.categories) }
+                    createXlsx.launch("moneypilot-${LocalDate.now()}.xlsx")
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Classeur Excel (.xlsx)") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pdf(previous = true) }, modifier = Modifier.weight(1f)) { Text("PDF période passée") }
+                OutlinedButton(onClick = { pdf(previous = false) }, modifier = Modifier.weight(1f)) { Text("PDF période en cours") }
+            }
             OutlinedButton(onClick = {
                 scope.launch {
                     val s = vm.repo.snapshot()

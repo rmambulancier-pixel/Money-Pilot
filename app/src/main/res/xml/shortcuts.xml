@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="expense" android:enabled="true" android:icon="@drawable/ic_sc_expense"
+        android:shortcutShortLabel="@string/sc_expense" android:shortcutLongLabel="@string/sc_expense_long">
+        <intent android:action="app.moneypilot.action.EXPENSE" android:targetPackage="app.moneypilot" android:targetClass="app.moneypilot.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="income" android:enabled="true" android:icon="@drawable/ic_sc_income"
+        android:shortcutShortLabel="@string/sc_income" android:shortcutLongLabel="@string/sc_income_long">
+        <intent android:action="app.moneypilot.action.INCOME" android:targetPackage="app.moneypilot" android:targetClass="app.moneypilot.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="savings" android:enabled="true" android:icon="@drawable/ic_sc_savings"
+        android:shortcutShortLabel="@string/sc_savings" android:shortcutLongLabel="@string/sc_savings_long">
+        <intent android:action="app.moneypilot.action.SAVINGS" android:targetPackage="app.moneypilot" android:targetClass="app.moneypilot.MainActivity" />
+    </shortcut>
+</shortcuts>

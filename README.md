@@ -3,7 +3,15 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.9.0**
+Version actuelle : **0.10.0**
+
+## Nouveautés de la v0.10.0
+
+- Économies (Plus → Économies, et carte sur l'accueil) : pistes chiffrées tirées des opérations (doublons d'abonnement, frais bancaires, hausses de prix, catégories au-dessus de ton meilleur niveau, petites dépenses fréquentes), mise de côté (arrondi à l'euro, argent qui dort, matelas de sécurité) et pistes pour gagner plus (remboursements santé, prime d'activité, revente, cashback).
+- Saisie et édition : sélection multiple par appui long (catégorie ou corbeille en lot), duplication, remboursement lié à une dépense (déduit de sa catégorie), raccourcis sur l'icône (Dépense, Revenu, Économies), widget de saisie.
+- Exports : classeur Excel (.xlsx : opérations, par mois, par catégorie) et rapport PDF d'une période.
+- Performances : prévision calculée une seule fois pour tous les écrans, après stabilisation des données ; libellés normalisés mis en cache ; rangement hors du fil d'affichage.
+- Le « Par jour ? », les budgets demandés à la barre de saisie, le widget et les alertes suivent le cycle de paie.
 
 ## Nouveautés de la v0.9.0
 

@@ -89,10 +89,12 @@ class Repository(private val db: AppDatabase) {
         note: String,
         date: LocalDate,
         recurringRuleId: Long? = null,
+        /** Remboursement lié : dépense positive, déduite de sa catégorie. */
+        refund: Boolean = false,
     ) {
         require(kind != TxKind.TRANSFER) { "Utiliser saveTransfer pour un virement" }
         require(amountCents > 0) { "Montant strictement positif attendu" }
-        val signed = if (kind == TxKind.EXPENSE) -amountCents else amountCents
+        val signed = if (kind == TxKind.EXPENSE && !refund) -amountCents else amountCents
         val now = System.currentTimeMillis()
         if (id == null) {
             db.transactions().insert(
@@ -570,6 +572,41 @@ class Repository(private val db: AppDatabase) {
     /** Corbeille. Un virement part toujours avec ses deux jambes. */
     suspend fun moveToTrash(tx: TransactionEntity) = db.withTransaction {
         db.transactions().softDelete(idsOfGroup(tx), System.currentTimeMillis())
+    }
+
+    /** Plusieurs opérations à la corbeille d'un coup (un virement part avec ses deux jambes). */
+    suspend fun trashMany(ids: List<Long>) = db.withTransaction {
+        val all = ids.mapNotNull { db.transactions().getById(it) }.flatMap { idsOfGroup(it) }.distinct()
+        db.transactions().softDelete(all, System.currentTimeMillis())
+        all.size
+    }
+
+    /**
+     * Même catégorie pour plusieurs opérations. Seules celles du bon sens (dépense ou revenu) changent ;
+     * chaque marchand concerné apprend la règle. Renvoie le nombre d'opérations modifiées.
+     */
+    suspend fun setCategoryMany(ids: List<Long>, categoryId: Long): Int = db.withTransaction {
+        val cat = db.categories().getAll().firstOrNull { it.id == categoryId } ?: return@withTransaction 0
+        val wantExpense = cat.kind == app.moneypilot.domain.CategoryKind.EXPENSE
+        val now = System.currentTimeMillis()
+        val changed = ids.mapNotNull { db.transactions().getById(it) }
+            .filter { it.kind != TxKind.TRANSFER && (it.kind == TxKind.EXPENSE) == wantExpense && it.categoryId != categoryId }
+        changed.forEach { db.transactions().update(it.copy(categoryId = categoryId, updatedAt = now)) }
+        changed.map { it.label }.distinctBy { Text.merchantKey(it) }.forEach { learnCategory(it, categoryId) }
+        changed.size
+    }
+
+    /**
+     * Remboursement lié : la rentrée vient en déduction de la dépense d'origine (même catégorie), au lieu de gonfler
+     * les revenus. Elle devient une « dépense » positive : les totaux de la catégorie sont nets.
+     */
+    suspend fun markAsRefund(refundId: Long, expenseId: Long) = db.withTransaction {
+        val r = db.transactions().getById(refundId) ?: return@withTransaction
+        val e = db.transactions().getById(expenseId) ?: return@withTransaction
+        require(r.amountCents > 0 && e.amountCents < 0)
+        val d = LocalDate.ofEpochDay(e.dateEpochDay)
+        val note = listOf(r.note, "Remboursement de « ${e.label.take(40)} » du ${d.dayOfMonth}/${d.monthValue}").filter { it.isNotBlank() }.joinToString(" · ")
+        db.transactions().update(r.copy(kind = TxKind.EXPENSE, categoryId = e.categoryId, note = note, updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun restoreFromTrash(tx: TransactionEntity) = db.withTransaction {

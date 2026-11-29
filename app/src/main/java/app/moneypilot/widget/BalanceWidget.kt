@@ -13,6 +13,7 @@ import app.moneypilot.R
 import app.moneypilot.domain.FinanceEngine
 import app.moneypilot.domain.LiveOps
 import app.moneypilot.domain.Money
+import app.moneypilot.domain.PayCycle
 import app.moneypilot.domain.StatsEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,11 +65,13 @@ class BalanceWidget : AppWidgetProvider() {
                 val today = LocalDate.now()
                 val bankPending = app.bankPending.values.flatten()
                 val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
-                val projected = FinanceEngine.forecast(s.transactions, s.rules, YearMonth.from(today), today).projectedCents +
+                val cfg = app.settings.cycleConfig(s.transactions, s.categories)
+                val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
+                val projected = FinanceEngine.forecast(s.transactions, s.rules, period, today).projectedCents +
                     bankPending.sumOf { it.amountCents } + live.sumOf { it.amountCents }
-                val perDay = StatsEngine.safePerDay(projected, today)
+                val perDay = StatsEngine.safePerDay(projected, today, period.end)
                 val available = FinanceEngine.availableBalance(s.wallets, s.transactions)
-                val days = YearMonth.from(today).lengthOfMonth() - today.dayOfMonth + 1
+                val days = java.time.temporal.ChronoUnit.DAYS.between(today, period.end) + 1
                 val show = app.settings.widgetShowAmounts
                 fun m(c: Long) = if (show) Money.format(c) else "•••• €"
                 views.setTextViewText(R.id.widget_per_day, m(perDay))

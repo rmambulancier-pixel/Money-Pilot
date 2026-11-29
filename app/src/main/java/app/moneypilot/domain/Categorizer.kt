@@ -6,13 +6,27 @@ import java.text.Normalizer
 object Text {
     private val DIACRITICS = Regex("\\p{InCombiningDiacriticalMarks}+")
 
-    fun fold(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(DIACRITICS, "")
+    private val NON_ALNUM = Regex("[^A-Z0-9 ]")
+    private val SPACES = Regex("\\s+")
+
+    // Les libellés se répètent énormément (2 000 à 3 000 opérations pour quelques centaines de libellés) :
+    // on garde le résultat au lieu de refaire normalisation et expressions régulières des milliers de fois.
+    private const val CACHE_MAX = 20_000
+    private val foldCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val keyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun fold(s: String): String {
+        foldCache[s]?.let { return it }
+        val r = Normalizer.normalize(s, Normalizer.Form.NFD).replace(DIACRITICS, "")
             .uppercase()
             .replace('\'', ' ').replace('’', ' ')
-            .replace(Regex("[^A-Z0-9 ]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALNUM, " ")
+            .replace(SPACES, " ")
             .trim()
+        if (foldCache.size > CACHE_MAX) foldCache.clear()
+        foldCache[s] = r
+        return r
+    }
 
     /** Mots parasites des libellés bancaires français. */
     private val NOISE = setOf(
@@ -38,11 +52,16 @@ object Text {
         return k.split(' ').all { it in words }
     }
 
-    fun merchantKey(label: String): String =
-        fold(label).split(' ')
+    fun merchantKey(label: String): String {
+        keyCache[label]?.let { return it }
+        val r = fold(label).split(' ')
             .filter { w -> w.length >= 3 && w !in NOISE && w.none { it.isDigit() } }
             .take(2)
             .joinToString(" ")
+        if (keyCache.size > CACHE_MAX) keyCache.clear()
+        keyCache[label] = r
+        return r
+    }
 }
 
 /**

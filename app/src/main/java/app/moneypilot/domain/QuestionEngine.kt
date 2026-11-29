@@ -26,6 +26,8 @@ class QuestionEngine(
     private val budgets: List<BudgetEntity>,
     private val rules: List<RecurringRuleEntity>,
     private val today: LocalDate,
+    /** Période en cours (cycle de paie ou mois civil). */
+    private val period: DateRange = PayCycle.calendar(YearMonth.from(today)),
 ) {
     data class Answer(val text: String, val understood: Boolean)
 
@@ -145,8 +147,7 @@ class QuestionEngine(
     }
 
     private fun budgetLeft(c: CategoryEntity?): Answer {
-        val month = YearMonth.from(today)
-        val status = FinanceEngine.budgetStatuses(budgets, txs, month)
+        val status = FinanceEngine.budgetStatuses(budgets, txs, period)
         val name = categories.associate { it.id to it.name }
         if (c != null) {
             val s = status.firstOrNull { it.categoryId == c.id }
@@ -165,7 +166,7 @@ class QuestionEngine(
     }
 
     private fun leftToLive(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today), today)
+        val f = FinanceEngine.forecast(txs, rules, period, today)
         return Answer(
             "Reste à vivre constaté : ${Money.format(f.realCents)}. En comptant les échéances restantes du mois " +
                 "(${Money.format(f.pendingExpenseCents)} à payer, ${Money.format(f.pendingIncomeCents)} à recevoir) : ${Money.format(f.projectedCents)}.",
@@ -174,10 +175,10 @@ class QuestionEngine(
     }
 
     private fun safePerDay(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, YearMonth.from(today), today)
-        val perDay = StatsEngine.safePerDay(f.projectedCents, today)
-        val daysLeft = YearMonth.from(today).lengthOfMonth() - today.dayOfMonth + 1
-        return if (f.projectedCents <= 0) Answer("Ton reste à vivre prévu est de ${Money.format(f.projectedCents)} : rien de sûr à dépenser d'ici la fin du mois.", true)
+        val f = FinanceEngine.forecast(txs, rules, period, today)
+        val perDay = StatsEngine.safePerDay(f.projectedCents, today, period.end)
+        val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, period.end) + 1
+        return if (f.projectedCents <= 0) Answer("Ton reste à vivre prévu est de ${Money.format(f.projectedCents)} : rien de sûr à dépenser d'ici la fin de la période.", true)
         else Answer("Tu peux dépenser environ ${Money.format(perDay)} par jour pendant les $daysLeft jours restants (reste à vivre prévu : ${Money.format(f.projectedCents)}).", true)
     }
 

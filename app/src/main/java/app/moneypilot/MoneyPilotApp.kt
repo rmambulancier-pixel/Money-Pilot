@@ -151,6 +151,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("pay_cycle_day", 1)
         set(v) = prefs.edit().putInt("pay_cycle_day", v).apply()
 
+    fun cycleConfig(t: List<app.moneypilot.data.db.TransactionEntity>, c: List<app.moneypilot.data.db.CategoryEntity>): app.moneypilot.domain.PayCycle.Config {
+        val mode = runCatching { app.moneypilot.domain.PayCycle.Mode.valueOf(payCycleMode) }.getOrDefault(app.moneypilot.domain.PayCycle.Mode.AUTO)
+        return app.moneypilot.domain.PayCycle.Config(mode, payCycleDay, if (mode == app.moneypilot.domain.PayCycle.Mode.AUTO) app.moneypilot.domain.PayCycle.detectPaydays(t, c) else emptyList())
+    }
+
     /** Mois (AAAA-MM) où la proposition du pilote d'épargne a été traitée. */
     var savingsPilotDone: String
         get() = prefs.getString("savings_pilot_done", "") ?: ""

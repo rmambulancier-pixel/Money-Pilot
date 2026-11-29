@@ -73,7 +73,11 @@ class ScreensTest {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
             }
         }
-        repeat(3) { compose.mainClock.advanceTimeBy(1000); Thread.sleep(400); compose.waitForIdle() }
+        repeat(4) {
+            compose.mainClock.advanceTimeBy(1000)
+            @Suppress("DEPRECATION") org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+            Thread.sleep(400); compose.waitForIdle()
+        }
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
@@ -89,6 +93,7 @@ class ScreensTest {
     @Test fun budgets() = run("budgets") { vm, _ -> BudgetsScreen(vm) }
     @Test fun plus() = run("plus") { vm, _ -> MoreScreen(vm) }
     @Test fun cycle() = run("cycle") { vm, s -> PayCycleScreen(vm, s) }
+    @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
 
     private suspend fun seed(db: AppDatabase) {
         val today = LocalDate.now()
@@ -111,7 +116,7 @@ class ScreensTest {
                 categoryId = cat?.let { c[it] }, label = label, dateEpochDay = d.toEpochDay(), recurringRuleId = rule)
         }
         // Paie le 28 (fictive), sur quatre mois.
-        for (k in 4 downTo 0) {
+        for (k in 6 downTo 0) {
             val m = java.time.YearMonth.from(today).minusMonths(k.toLong())
             add(m.atDay(28), 2_150_00, "Salaire", "VIR SALAIRE EMPLOYEUR", rule = rSalaire)
             add(m.atDay(5), -650_00, "Logement", "LOYER", rule = rLoyer)
@@ -126,7 +131,8 @@ class ScreensTest {
             }
             add(m.atDay(9), -62_30, "Transport", "STATION TOTAL")
             add(m.atDay(22), -58_10, "Transport", "STATION TOTAL")
-            add(m.atDay(14), -34_50, "Restaurants", "RESTAURANT")
+            add(m.atDay(14), if (k <= 3) -95_00 else -34_50, "Restaurants", "RESTAURANT")
+            add(m.atDay(16), -8_00, "Divers", "FRAIS COMMISSION")
             add(m.atDay(20), -45_00, "Loisirs", "CINEMA")
         }
         add(today.minusDays(1), -27_80, "Restaurants", "PIZZERIA")

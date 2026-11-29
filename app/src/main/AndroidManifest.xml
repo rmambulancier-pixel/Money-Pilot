@@ -50,6 +50,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- La bibliothèque d'IA de Google embarque un envoi de statistiques d'usage (Firebase Data Transport).
@@ -92,6 +93,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_balance_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.QuickWidget"
+            android:exported="true"
+            android:label="MoneyPilot : saisie">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_info" />
         </receiver>
     </application>
 </manifest>

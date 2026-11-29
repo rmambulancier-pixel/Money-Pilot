@@ -32,7 +32,7 @@ object LiveOps {
     private val AMOUNT = Regex(
         """(?:(?:€|EUR)\s?([+\-−]?\d{1,3}(?:[   .,]\d{3})*(?:[.,]\d{1,2})?))|(?:([+\-−]?\d{1,3}(?:[   .]\d{3})*(?:[.,]\d{1,2})?)\s?(?:€|EUR))""",
     )
-    private val IGNORE = listOf("REFUSE", "DECLINED", "ECHOUE", "FAILED", "REJETE", "A CONFIRMER", "CONFIRMEZ", "PLEASE CONFIRM", "CONFIRM YOUR",
+    private val IGNORE = listOf("REFUSE", "DECLINED", "ECHOUE", "FAILED", "REJETE", "A CONFIRMER", "CONFIRMEZ", "VERIFIEZ UN PAIEMENT", "APPUYEZ ICI POUR LE VERIFIER", "VERIFY A PAYMENT", "VERIFY THIS PAYMENT", "PLEASE CONFIRM", "CONFIRM YOUR",
         "AUTORISER", "AUTHORISE", "AUTHORIZE", "3D SECURE",
         "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE",
         // Alertes de solde et règles d'arrondi : un montant y figure, mais ce n'est pas un mouvement.

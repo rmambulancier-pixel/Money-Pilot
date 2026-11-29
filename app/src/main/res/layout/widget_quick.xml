@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:padding="8dp">
+
+    <TextView android:id="@+id/quick_expense" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:layout_margin="4dp" android:background="@drawable/widget_button" android:gravity="center"
+        android:text="@string/sc_expense" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
+
+    <TextView android:id="@+id/quick_income" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:layout_margin="4dp" android:background="@drawable/widget_button" android:gravity="center"
+        android:text="@string/sc_income" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
+
+    <TextView android:id="@+id/quick_ask" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:layout_margin="4dp" android:background="@drawable/widget_button" android:gravity="center"
+        android:text="@string/sc_ask" android:textColor="#FFFFFFFF" android:textSize="15sp" android:textStyle="bold" />
+</LinearLayout>

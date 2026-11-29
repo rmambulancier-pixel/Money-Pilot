@@ -121,7 +121,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 r?.pending?.let { p -> app.bankPending = p }
             }
             val s = repo.snapshot()
-            val alerts = Alerts.compute(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), cycleConfig(app.settings, s.transactions, s.categories))
+            val alerts = Alerts.compute(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories))
             val signature = LocalDate.now().toString() + "|" + alerts.joinToString("|")
             val lines = (if (added > 0) listOf("$added nouvelle(s) opération(s) bancaire(s)") else emptyList()) + alerts
             // Une même liste d'alertes n'est notifiée qu'une fois par jour.
@@ -143,8 +143,3 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     }
 }
 
-/** Réglage du cycle de paie (mêmes règles que l'écran). */
-private fun cycleConfig(settings: app.moneypilot.AppSettings, t: List<app.moneypilot.data.db.TransactionEntity>, c: List<app.moneypilot.data.db.CategoryEntity>): PayCycle.Config {
-    val mode = runCatching { PayCycle.Mode.valueOf(settings.payCycleMode) }.getOrDefault(PayCycle.Mode.AUTO)
-    return PayCycle.Config(mode, settings.payCycleDay, if (mode == PayCycle.Mode.AUTO) PayCycle.detectPaydays(t, c) else emptyList())
-}

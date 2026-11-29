@@ -34,6 +34,7 @@ object Projection {
     }
 
     private fun ym(t: TransactionEntity) = YearMonth.from(LocalDate.ofEpochDay(t.dateEpochDay))
+    private fun signedKey(t: TransactionEntity) = (if (t.amountCents < 0) "-" else "+") + Text.merchantKey(t.label)
 
     /**
      * Mouvements mensuels d'un compte : même libellé, une ou deux fois par mois (salaire versé en acompte puis solde),
@@ -72,9 +73,17 @@ object Projection {
      * Renvoie l'écart que 3 prévisions sur 4 n'ont pas dépassé, arrondi à 10 €.
      */
     fun backtestMargin(w: WalletEntity, txs: List<TransactionEntity>, today: LocalDate): Long? {
-        val mine = txs.filter { it.deletedAt == null && it.walletId == w.id }
+        val mine = txs.filter { it.deletedAt == null && it.walletId == w.id }.sortedBy { it.dateEpochDay }
         if (mine.isEmpty()) return null
-        val first = mine.minOf { it.dateEpochDay }
+        val first = mine.first().dateEpochDay
+        // Solde réel à une date : somme cumulée, recherche par dichotomie.
+        val days = LongArray(mine.size) { mine[it].dateEpochDay }
+        val cum = LongArray(mine.size).also { a -> var acc = 0L; mine.forEachIndexed { i, t -> acc += t.amountCents; a[i] = acc } }
+        fun sumUpTo(e: Long): Long {
+            var lo = 0; var hi = days.size
+            while (lo < hi) { val m = (lo + hi) ushr 1; if (days[m] <= e) lo = m + 1 else hi = m }
+            return if (lo == 0) 0L else cum[lo - 1]
+        }
         val errors = ArrayList<Long>()
         for (back in listOf(30L, 45L, 60L, 75L, 90L)) {
             val start = today.minusDays(back)
@@ -84,7 +93,7 @@ object Projection {
             for (k in 5..30 step 5) {
                 val d = start.plusDays(k.toLong())
                 if (d.isAfter(today)) break
-                val real = w.initialBalanceCents + mine.filter { it.dateEpochDay <= d.toEpochDay() }.sumOf { it.amountCents }
+                val real = w.initialBalanceCents + sumUpTo(d.toEpochDay())
                 errors += abs(f.points[k].balanceCents - real)
             }
         }
@@ -160,7 +169,11 @@ object Projection {
             val ruleFlows = rules.filter { it.walletId == w.id && Text.merchantKey(it.label) !in flowKeys }
             // Ce qui est déjà passé ce mois-ci ne sera pas compté une seconde fois.
             val thisMonth = mine.filter { ym(it) == YearMonth.from(today) }
-            fun alreadyThisMonth(f: Flow) = thisMonth.count { (if (it.amountCents < 0) "-" else "+") + Text.merchantKey(it.label) == f.key } > f.rank
+            // Calculé une fois (et non pour chaque jour de la prévision).
+            val thisMonthKeys = thisMonth.groupingBy(::signedKey).eachCount()
+            val doneFlows = flows.filter { (thisMonthKeys[it.key] ?: 0) > it.rank }.toSet()
+            val paidRules = thisMonth.mapNotNull { it.recurringRuleId }.toSet()
+            fun alreadyThisMonth(f: Flow) = f in doneFlows
 
             var bal = (balances[w.id] ?: 0L) + (pendingByWallet[w.id] ?: 0L)
             val points = ArrayList<Point>(days + 1)
@@ -174,7 +187,7 @@ object Projection {
                 ruleFlows.forEach { r ->
                     val started = r.active && !d.isBefore(LocalDate.ofEpochDay(r.startEpochDay)) && (r.endEpochDay == null || d.toEpochDay() <= r.endEpochDay)
                     val inMonth = YearMonth.from(d) == YearMonth.from(today)
-                    val paid = inMonth && thisMonth.any { it.recurringRuleId == r.id }
+                    val paid = inMonth && r.id in paidRules
                     if (started && hits(r.dayOfMonth) && !paid) bal += if (r.kind == TxKind.EXPENSE) -r.amountCents else r.amountCents
                 }
                 bal += residual(d)

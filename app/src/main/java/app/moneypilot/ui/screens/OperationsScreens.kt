@@ -1,5 +1,9 @@
 package app.moneypilot.ui.screens
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -100,10 +104,28 @@ fun OperationsScreen(vm: MainViewModel) {
         else FinanceEngine.monthSummary(list, period)
     }
     val byDay = remember(shown) { shown.groupBy { it.dateEpochDay } }
+    // Sélection multiple : appui long sur une opération.
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var pickCategory by remember { mutableStateOf(false) }
+    var confirmTrash by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
 
     Scaffold(
+        topBar = {
+            if (selected.isNotEmpty()) app.moneypilot.ui.components.MpCard(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), container = MaterialTheme.colorScheme.primaryContainer, padding = 8.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Filled.Close, "Annuler la sélection") }
+                    Text("${selected.size} sélectionnée${if (selected.size > 1) "s" else ""}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { selected = shown.filter { it.kind != TxKind.TRANSFER }.map { it.id }.toSet() }) { Text("Tout") }
+                    androidx.compose.material3.TextButton(onClick = { pickCategory = true }) { Text("Catégorie") }
+                    IconButton(onClick = { confirmTrash = true }) { Icon(Icons.Filled.Delete, "Mettre à la corbeille") }
+                }
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { vm.push(Route.TxEditor(expense = true)) }) {
+            if (selected.isEmpty()) FloatingActionButton(onClick = { vm.push(Route.TxEditor(expense = true)) }) {
                 Icon(Icons.Filled.Add, contentDescription = "Nouvelle opération")
             }
         },
@@ -135,17 +157,58 @@ fun OperationsScreen(vm: MainViewModel) {
             byDay.forEach { (day, rows) ->
                 item(key = "d$day") { SectionTitle(LocalDate.ofEpochDay(day).fr()) }
                 items(rows, key = { it.id }) { t ->
-                    TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs) {
-                        if (t.kind == TxKind.TRANSFER) vm.push(Route.TransferEditor(t.transferGroupId))
-                        else vm.push(Route.TxEditor(txId = t.id))
+                    TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs, selected = t.id in selected,
+                        onLongClick = { selected = if (t.id in selected) selected - t.id else selected + t.id }) {
+                        when {
+                            selected.isNotEmpty() -> selected = if (t.id in selected) selected - t.id else selected + t.id
+                            t.kind == TxKind.TRANSFER -> vm.push(Route.TransferEditor(t.transferGroupId))
+                            else -> vm.push(Route.TxEditor(txId = t.id))
+                        }
                     }
                 }
             }
             item { Spacer(Modifier.height(88.dp)) }
         }
     }
+    if (pickCategory) {
+        val chosen = txs.filter { it.id in selected }
+        val hasExpense = chosen.any { it.kind == TxKind.EXPENSE }
+        val hasIncome = chosen.any { it.kind == TxKind.INCOME }
+        val options = cats.filter { !it.archived && ((hasExpense && it.kind == CategoryKind.EXPENSE) || (hasIncome && it.kind == CategoryKind.INCOME)) }
+            .sortedWith(compareBy({ it.kind }, { it.name }))
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pickCategory = false },
+            title = { Text("Catégorie pour ${selected.size} opération${if (selected.size > 1) "s" else ""}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (hasExpense && hasIncome) Text("Une catégorie de dépense ne s'applique qu'aux dépenses, et inversement.", style = MaterialTheme.typography.bodySmall)
+                    options.forEach { c ->
+                        ListItem(headlineContent = { Text(c.name) },
+                            supportingContent = { Text(if (c.kind == CategoryKind.EXPENSE) "Dépense" else "Revenu") },
+                            modifier = Modifier.clickable {
+                                pickCategory = false
+                                val ids = selected.toList()
+                                vm.run(then = { selected = emptySet() }) { val n = setCategoryMany(ids, c.id); vm.toast("$n opération(s) classée(s) en « ${c.name} »") }
+                            })
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pickCategory = false }) { Text("Annuler") } },
+        )
+    }
+    if (confirmTrash) {
+        ConfirmDialog(
+            title = "Mettre ${selected.size} opération${if (selected.size > 1) "s" else ""} à la corbeille ?",
+            text = "Elles pourront être restaurées depuis la corbeille. Un virement part avec ses deux lignes.",
+            confirmLabel = "Mettre à la corbeille",
+            onConfirm = { confirmTrash = false; val ids = selected.toList(); vm.run(then = { selected = emptySet() }) { val n = trashMany(ids); vm.toast("$n opération(s) à la corbeille") } },
+            onDismiss = { confirmTrash = false },
+        )
+    }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TxRow(
     t: TransactionEntity,
@@ -153,6 +216,8 @@ private fun TxRow(
     walletName: Map<Long, String>,
     singleWallet: Boolean,
     txs: List<TransactionEntity>,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val sub = when (t.kind) {
@@ -177,7 +242,10 @@ private fun TxRow(
         headlineContent = { Text(t.label.ifBlank { "(sans libellé)" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingContent = { Text(amountText, color = color, style = MaterialTheme.typography.titleMedium) },
-        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = if (selected) { { Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) } } else null,
+        colors = androidx.compose.material3.ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface),
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
 }
 
@@ -198,6 +266,7 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
     var dateDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var convertOpen by remember { mutableStateOf(false) }
+    var refundOpen by remember { mutableStateOf(false) }
 
     var draftApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(route.draft) {
@@ -254,6 +323,10 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (existing?.let { it.kind == TxKind.EXPENSE && it.amountCents > 0 } == true) {
+                Text("Remboursement lié : ce montant est déduit des dépenses de sa catégorie.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
             AmountField(amount, { amount = it })
             OutlinedTextField(label, { label = it }, label = { Text("Libellé") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Dropdown("Catégorie", kindCats, kindCats.firstOrNull { it.id == categoryId }, { it.name }, { categoryId = it.id }, Modifier.fillMaxWidth())
@@ -265,6 +338,19 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
                     Text("C'est un virement entre mes comptes")
                 }
             }
+            if (existing != null && existing!!.amountCents > 0 && existing!!.kind == TxKind.INCOME) {
+                androidx.compose.material3.OutlinedButton(onClick = { refundOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("C'est un remboursement d'une dépense")
+                }
+            }
+            if (existing != null) {
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    val t = existing!!
+                    vm.replaceTop(Route.TxEditor(expense = t.kind == TxKind.EXPENSE, draft = app.moneypilot.ui.TxDraft(
+                        expense = t.amountCents < 0, amountCents = kotlin.math.abs(t.amountCents), dateEpochDay = LocalDate.now().toEpochDay(),
+                        label = t.label, categoryId = t.categoryId, walletId = t.walletId)))
+                }, modifier = Modifier.fillMaxWidth()) { Text("Dupliquer (date du jour)") }
+            }
             Button(
                 enabled = canSave,
                 onClick = {
@@ -274,6 +360,7 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
                             kind = if (expense) TxKind.EXPENSE else TxKind.INCOME,
                             walletId = walletId!!, amountCents = cents!!, categoryId = categoryId,
                             label = label, note = note, date = LocalDate.ofEpochDay(dateDay),
+                            refund = expense && existing?.let { it.kind == TxKind.EXPENSE && it.amountCents > 0 } == true,
                         )
                     }
                 },
@@ -305,6 +392,41 @@ fun TxEditorScreen(vm: MainViewModel, route: Route.TxEditor) {
             },
             confirmButton = {},
             dismissButton = { androidx.compose.material3.TextButton(onClick = { convertOpen = false }) { Text("Annuler") } },
+        )
+    }
+    if (refundOpen && existing != null) {
+        val r = existing!!
+        val all by vm.transactions.collectAsStateWithLifecycle()
+        val candidates = remember(all, r) {
+            val from = r.dateEpochDay - 120
+            all.filter { it.kind == TxKind.EXPENSE && it.amountCents < 0 && it.dateEpochDay in from..r.dateEpochDay }
+                .sortedWith(compareByDescending<TransactionEntity> { app.moneypilot.domain.Text.sameMerchant(it.label, r.label) || app.moneypilot.domain.Text.sameMerchant(r.label, it.label) }
+                    .thenByDescending { -it.amountCents == r.amountCents }
+                    .thenByDescending { it.dateEpochDay })
+                .take(40)
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { refundOpen = false },
+            title = { Text("Remboursement de quelle dépense ?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("La rentrée de ${Money.format(r.amountCents)} viendra en déduction de cette dépense, dans sa catégorie, au lieu de compter comme un revenu.",
+                        style = MaterialTheme.typography.bodySmall)
+                    candidates.forEach { e ->
+                        val d = LocalDate.ofEpochDay(e.dateEpochDay)
+                        ListItem(
+                            headlineContent = { Text(e.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text("${d.dayOfMonth}/${d.monthValue} · ${Money.format(e.amountCents, signed = true)}") },
+                            modifier = Modifier.clickable {
+                                refundOpen = false
+                                vm.run("Remboursement lié à « ${e.label.take(30)} »", then = vm::pop) { markAsRefund(r.id, e.id) }
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { refundOpen = false }) { Text("Annuler") } },
         )
     }
     if (confirmDelete) {

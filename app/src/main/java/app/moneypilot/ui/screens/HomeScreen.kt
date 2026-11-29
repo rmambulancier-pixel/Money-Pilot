@@ -377,6 +377,23 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 }
             }
         }
+        if (hasData) item {
+            val plan = rememberSavingsPlan(vm)
+            if (plan.spendLessCents > 0) app.moneypilot.ui.components.MpCard(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), onClick = { vm.push(Route.Savings) },
+                container = MaterialTheme.colorScheme.tertiaryContainer, padding = 12.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MpIcons.Flag, null)
+                    Spacer(Modifier.padding(4.dp))
+                    Column {
+                        Text("Jusqu'à ${Money.format(plan.spendLessCents)} d'économies par mois", style = MaterialTheme.typography.titleSmall)
+                        Text("${plan.of(app.moneypilot.domain.SavingsPlan.Section.SPEND_LESS).size} pistes tirées de tes dépenses, plus de quoi épargner et gagner plus",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
         item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
 
         item {

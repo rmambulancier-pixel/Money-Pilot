@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -50,6 +55,7 @@ sealed interface Route {
     data object Forecast : Route
     data object Report : Route
     data object Cycle : Route
+    data object Savings : Route
     data object Investments : Route
     data object Subscriptions : Route
     data object People : Route
@@ -105,7 +111,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     val cycleMode = MutableStateFlow(app.moneypilot.domain.PayCycle.Mode.AUTO)
     val cycleDay = MutableStateFlow(1)
     val cycle: StateFlow<app.moneypilot.domain.PayCycle.Config> =
-        kotlinx.coroutines.flow.combine(repo.transactions, repo.categories, cycleMode, cycleDay) { t, c, mode, day ->
+        combine(repo.transactions, repo.categories, cycleMode, cycleDay) { t, c, mode, day ->
             app.moneypilot.domain.PayCycle.Config(mode, day, if (mode == app.moneypilot.domain.PayCycle.Mode.AUTO) app.moneypilot.domain.PayCycle.detectPaydays(t, c) else emptyList())
         }.stateIn(viewModelScope, SharingStarted.Eagerly, app.moneypilot.domain.PayCycle.Config())
 
@@ -153,7 +159,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val t = text.trim()
         if (t.isEmpty()) return
         if (QuestionEngine.isQuestion(t)) {
-            val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now()).answer(t)
+            val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now(),
+                app.moneypilot.domain.PayCycle.range(currentMonth(), cycle.value, LocalDate.now())).answer(t)
             chat.value = (listOf(ChatEntry(t, a.text, a.understood)) + chat.value).take(5)
             if (!a.understood) askAi(t)
             return
@@ -215,6 +222,22 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     val pendingReviews = MutableStateFlow<List<ImportSession>>(emptyList())
     /** Paiements en attente chez la banque (pas encore comptabilisés), par portefeuille. */
     val pendingOps = MutableStateFlow<Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>>(emptyMap())
+
+    /**
+     * Prévision du solde, calculée une seule fois pour tous les écrans. Pendant une synchro ou un rangement, la base change
+     * plusieurs fois de suite : on attend qu'elle se stabilise (0,6 s) et on abandonne un calcul devenu périmé.
+     */
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val forecasts: StateFlow<List<app.moneypilot.domain.Projection.WalletForecast>> =
+        combine(repo.wallets, repo.transactions, repo.rules, pendingOps, repo.liveOps) { w, t, r, p, l -> ForecastInput(w, t, r, p, l) }
+            .debounce(600)
+            .mapLatest { i -> withContext(Dispatchers.Default) { app.moneypilot.ui.screens.computeForecasts(i.w, i.t, i.r, i.p, i.l) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), emptyList())
+
+    private class ForecastInput(
+        val w: List<WalletEntity>, val t: List<TransactionEntity>, val r: List<RecurringRuleEntity>,
+        val p: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val l: List<app.moneypilot.data.db.LiveOpEntity>,
+    )
     val syncing = MutableStateFlow(false)
 
     /**
@@ -262,7 +285,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     var saveCleanupSignature: (String) -> Unit = {}
 
     fun cleanup(showNothing: Boolean = false) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             val t0 = System.nanoTime()
             if (!showNothing && repo.dataSignature() == cleanupSignature()) {
                 app.moneypilot.diag.Diagnostics.record("rangement au démarrage (rien de neuf, sauté)", (System.nanoTime() - t0) / 1_000_000)

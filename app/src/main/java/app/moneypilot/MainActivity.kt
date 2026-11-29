@@ -62,6 +62,7 @@ import app.moneypilot.data.bank.BankService
 import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.PayCycleScreen
+import app.moneypilot.ui.screens.SavingsPlanScreen
 import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
 import app.moneypilot.ui.screens.ForecastScreen
@@ -98,6 +99,14 @@ import kotlin.system.exitProcess
 
 // FragmentActivity (et non ComponentActivity) : obligatoire pour BiometricPrompt.
 class MainActivity : FragmentActivity() {
+    companion object {
+        const val ACTION_EXPENSE = "app.moneypilot.action.EXPENSE"
+        const val ACTION_INCOME = "app.moneypilot.action.INCOME"
+        const val ACTION_SAVINGS = "app.moneypilot.action.SAVINGS"
+        const val ACTION_ASK = "app.moneypilot.action.ASK"
+        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK)
+    }
+
 
     private val app get() = application as MoneyPilotApp
     private var locked by mutableStateOf(true)
@@ -107,6 +116,8 @@ class MainActivity : FragmentActivity() {
     private val bankService by lazy { BankService(this) }
     /** Texte partagé depuis une autre app (SMS bancaire, note) : transformé en brouillon. */
     private var sharedText by mutableStateOf<String?>(null)
+    /** Raccourci d'icône ou widget de saisie : page à ouvrir (une fois l'app déverrouillée). */
+    private var shortcut by mutableStateOf<String?>(null)
     /** Incrémenté à chaque retour au premier plan : déclenche la synchro bancaire si elle est due. */
     private var resumeTick by mutableStateOf(0)
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
@@ -141,6 +152,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun readShare(i: Intent?) {
+        if (i?.action in SHORTCUT_ACTIONS) shortcut = i?.action
         if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
             i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { sharedText = it.take(500) }
         }
@@ -248,6 +260,15 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(resumeTick, locked) {
             if (!locked && app.settings.autoBankSync) vm.autoSync(bankService)
         }
+        LaunchedEffect(shortcut) {
+            when (shortcut) {
+                ACTION_EXPENSE -> vm.push(Route.TxEditor(expense = true))
+                ACTION_INCOME -> vm.push(Route.TxEditor(expense = false))
+                ACTION_SAVINGS -> vm.push(Route.Savings)
+                ACTION_ASK -> vm.selectTab(Tab.HOME)
+            }
+            shortcut = null
+        }
         LaunchedEffect(sharedText) {
             sharedText?.let { vm.selectTab(Tab.HOME); vm.submitQuickInput(it); sharedText = null }
         }
@@ -309,6 +330,7 @@ class MainActivity : FragmentActivity() {
                     Route.Forecast -> ForecastScreen(vm)
                     Route.Report -> ReportScreen(vm)
                     Route.Cycle -> PayCycleScreen(vm, app.settings)
+                    Route.Savings -> SavingsPlanScreen(vm)
                     Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)
                     Route.People -> PeopleScreen(vm)
