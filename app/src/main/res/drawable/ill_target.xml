@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Illustration originale MoneyPilot (dessinée pour l'app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <path android:pathData="M14,64a42,42 0 1 0 84,0a42,42 0 1 0 -84,0z" android:fillColor="#FF2F6BFF" />
+    <path android:pathData="M25,64a31,31 0 1 0 62,0a31,31 0 1 0 -62,0z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M36,64a20,20 0 1 0 40,0a20,20 0 1 0 -40,0z" android:fillColor="#FF2F6BFF" />
+    <path android:pathData="M47,64a9,9 0 1 0 18,0a9,9 0 1 0 -18,0z" android:fillColor="#FFFFC857" />
+    <path android:pathData="M58,62 L98,22" android:fillColor="#FF000000" android:strokeColor="#FF3B2F5C" android:strokeWidth="4.5" android:strokeLineCap="round" />
+    <path android:pathData="M90,18 L104,16 L102,30 L96,24 Z" android:fillColor="#FFFF6B6B" android:strokeColor="#FFFF6B6B" android:strokeWidth="3" android:strokeLineJoin="round" />
+    <path android:pathData="M14,24 l1.8,4.4 4.4,1.8 -4.4,1.8 -1.8,4.4 -1.8,-4.4 -4.4,-1.8 4.4,-1.8z" android:fillColor="#FFFFC857" />
+</vector>

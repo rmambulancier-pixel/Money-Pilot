@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -119,7 +120,7 @@ fun StatsScreen(vm: MainViewModel) {
     }
     val prevLabel = when (type) { PeriodType.WEEK -> "la semaine d'avant"; PeriodType.MONTH -> "le mois d'avant"; PeriodType.YEAR -> "l'année d'avant" }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().screenBg()) {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 PeriodType.entries.forEachIndexed { i, t ->
@@ -222,16 +223,16 @@ fun StatsScreen(vm: MainViewModel) {
         if (lines.isNotEmpty()) {
             item { SectionTitle("Par catégorie") }
             item {
-                SplitBar(lines.mapIndexed { i, l -> l.cents to CategoryPalette[i % CategoryPalette.size] },
+                SplitBar(lines.map { l -> l.cents to app.moneypilot.ui.components.CategoryStyle.color(l.categoryId?.let { catName[it] }) },
                     Modifier.padding(horizontal = 16.dp))
             }
             itemsIndexed(lines, key = { _, l -> "l${l.categoryId}" }) { i, l ->
                 val pct = if (totals.expenseCents > 0) (l.cents * 100 / totals.expenseCents) else 0
                 ListItem(
                     modifier = if (l.categoryId == null) Modifier.clickable { vm.push(Route.Categorize) } else Modifier,
-                    leadingContent = { Box(Modifier.size(12.dp).background(CategoryPalette[i % CategoryPalette.size], CircleShape)) },
-                    headlineContent = { Text((l.categoryId?.let { catName[it] } ?: "Sans catégorie") + "  $pct %") },
-                    supportingContent = { Text("${l.count} opération${if (l.count > 1) "s" else ""}" + if (l.categoryId == null) " · appuyer pour classer" else "") },
+                    leadingContent = { app.moneypilot.ui.components.CategoryBadge(l.categoryId?.let { catName[it] }, 40.dp) },
+                    headlineContent = { Text(l.categoryId?.let { catName[it] } ?: "Sans catégorie") },
+                    supportingContent = { Text("$pct % · ${l.count} opération${if (l.count > 1) "s" else ""}" + if (l.categoryId == null) " · appuyer pour classer" else "") },
                     trailingContent = {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(Money.format(l.cents), style = MaterialTheme.typography.titleSmall)
@@ -354,7 +355,7 @@ fun GoalsScreen(vm: MainViewModel) {
         topBar = { BackTopBar("Objectifs d'épargne", vm::pop) },
         floatingActionButton = { FloatingActionButton(onClick = { vm.push(Route.GoalEditor()) }) { Icon(Icons.Filled.Add, "Nouvel objectif") } },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             if (goals.isEmpty()) item {
                 Text("Aucun objectif. Un objectif peut suivre le solde d'un livret, ou les sommes que vous y mettez à la main.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

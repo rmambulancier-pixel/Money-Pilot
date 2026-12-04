@@ -2,6 +2,8 @@
 
 package app.moneypilot.ui.components
 
+import androidx.compose.ui.composed
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -233,3 +235,9 @@ fun rememberPeriod(vm: app.moneypilot.ui.MainViewModel, month: YearMonth): app.m
     val cfg by vm.cycle.collectAsStateWithLifecycle()
     return remember(cfg, month) { app.moneypilot.domain.PayCycle.range(month, cfg, java.time.LocalDate.now()) }
 }
+
+/**
+ * Fond explicite des listes défilantes : la capture d'écran longue d'Android ne dessine que le contenu
+ * de la liste, sans le fond de la fenêtre (texte clair sur fond blanc sinon).
+ */
+fun Modifier.screenBg(): Modifier = composed { background(MaterialTheme.colorScheme.background) }

@@ -94,6 +94,23 @@ object PayCycle {
         return listOf(base, base.plusMonths(1), base.minusMonths(1)).firstOrNull { day in range(it, cfg, today) } ?: base
     }
 
+    /** Prochaine paie attendue ; late = la date habituelle est passée sans salaire. */
+    data class NextPay(val date: LocalDate, val late: Boolean)
+
+    fun nextPay(cfg: Config, today: LocalDate): NextPay? = when (cfg.mode) {
+        Mode.CALENDAR -> null
+        Mode.FIXED -> {
+            val d = cfg.fixedDay.coerceIn(1, 28)
+            val thisMonth = today.withDayOfMonth(d)
+            NextPay(if (thisMonth.isAfter(today)) thisMonth else thisMonth.plusMonths(1), false)
+        }
+        Mode.AUTO -> cfg.paydays.filter { !it.isAfter(today) }.maxOrNull()?.let { last ->
+            val expected = last.plusMonths(1)
+            // Plus de 20 jours de retard : ce n'est plus une paie en retard, c'est un historique incomplet.
+            if (ChronoUnit.DAYS.between(expected, today) > 20) null else NextPay(expected, !expected.isAfter(today))
+        }
+    }
+
     fun calendar(month: YearMonth) = DateRange(month.atDay(1), month.atEndOfMonth())
 
     fun isCalendar(r: DateRange) = r.start.dayOfMonth == 1 && r.end == YearMonth.from(r.start).atEndOfMonth()

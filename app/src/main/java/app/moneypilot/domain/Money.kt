@@ -42,6 +42,13 @@ object Money {
      * Format français : "1 234,56 €" (espace fine pour les milliers, insécable avant €).
      * [signed] = true ajoute "+" aux montants positifs.
      */
+    /** À l'euro près (« 1 174 € »), pour les graphiques et les tuiles où les centimes encombrent. */
+    fun formatWhole(cents: Long, signed: Boolean = false): String {
+        val rounded = Math.round(cents / 100.0) * 100
+        val f = format(rounded, signed)
+        return f.substring(0, f.lastIndexOf(',')) + NBSP + "€"
+    }
+
     fun format(cents: Long, signed: Boolean = false): String {
         val negative = cents < 0
         // Long.MIN_VALUE n'a pas d'opposé : impossible avec MAX_CENTS, on borne par sécurité.

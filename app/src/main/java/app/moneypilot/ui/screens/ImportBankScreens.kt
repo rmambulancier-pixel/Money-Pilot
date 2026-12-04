@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -356,7 +357,7 @@ fun BankScreen(vm: MainViewModel, bank: BankService, settings: app.moneypilot.Ap
     }
 
     Scaffold(topBar = { BackTopBar("Connexion bancaire", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad).imePadding()) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad).imePadding()) {
             item {
                 Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

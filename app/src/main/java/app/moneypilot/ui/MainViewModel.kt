@@ -161,7 +161,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (t.isEmpty()) return
         if (QuestionEngine.isQuestion(t)) {
             val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now(),
-                app.moneypilot.domain.PayCycle.range(currentMonth(), cycle.value, LocalDate.now())).answer(t)
+                app.moneypilot.domain.PayCycle.range(currentMonth(), cycle.value, LocalDate.now()), cycle.value).answer(t)
             chat.value = (listOf(ChatEntry(t, a.text, a.understood)) + chat.value).take(5)
             if (!a.understood) askAi(t)
             return

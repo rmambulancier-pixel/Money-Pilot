@@ -1,5 +1,12 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.frShort
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.SwapHoriz
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
@@ -130,7 +137,7 @@ fun OperationsScreen(vm: MainViewModel) {
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             item {
                 OutlinedTextField(query, { query = it }, placeholder = { Text("Rechercher : marchand, catégorie, montant…") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -146,16 +153,16 @@ fun OperationsScreen(vm: MainViewModel) {
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Entrées ${Money.format(summary.incomeCents)}", color = incomeColor())
-                    Text("Sorties ${Money.format(summary.expenseCents)}", color = expenseColor())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SumChip("Entrées", summary.incomeCents, incomeColor(), Modifier.weight(1f))
+                    SumChip("Sorties", summary.expenseCents, expenseColor(), Modifier.weight(1f))
                 }
             }
             if (shown.isEmpty()) {
                 item { Text(if (searching) "Aucun résultat." else "Aucune opération ce mois-ci.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             byDay.forEach { (day, rows) ->
-                item(key = "d$day") { SectionTitle(LocalDate.ofEpochDay(day).fr()) }
+                item(key = "d$day") { DayHeader(LocalDate.ofEpochDay(day), rows.filter { it.kind == TxKind.EXPENSE }.sumOf { it.amountCents }) }
                 items(rows, key = { it.id }) { t ->
                     TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs, selected = t.id in selected,
                         onLongClick = { selected = if (t.id in selected) selected - t.id else selected + t.id }) {
@@ -208,6 +215,31 @@ fun OperationsScreen(vm: MainViewModel) {
     }
 }
 
+/** En-tête de jour : « Aujourd'hui », « Hier » ou la date, avec le total dépensé ce jour-là. */
+@Composable
+private fun DayHeader(d: LocalDate, spentCents: Long) {
+    val today = LocalDate.now()
+    val title = when (d) {
+        today -> "Aujourd'hui"
+        today.minusDays(1) -> "Hier"
+        else -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.FRENCH).replaceFirstChar { it.titlecase() } + " " + d.frShort() +
+            if (d.year != today.year) " ${d.year}" else ""
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (spentCents != 0L) Text(Money.format(spentCents), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SumChip(label: String, cents: Long, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Row(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(Money.format(cents), style = MaterialTheme.typography.labelLarge, color = color)
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TxRow(
@@ -233,16 +265,23 @@ private fun TxRow(
         t.kind == TxKind.TRANSFER && !singleWallet -> Money.format(-t.amountCents)
         else -> Money.format(t.amountCents, signed = true)
     }
+    // Seules les rentrées sont colorées : une liste toute rouge ne dit plus rien.
     val color = when {
-        t.kind == TxKind.TRANSFER && !singleWallet -> MaterialTheme.colorScheme.onSurface
+        t.kind == TxKind.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant
         t.amountCents >= 0 -> incomeColor()
-        else -> expenseColor()
+        else -> MaterialTheme.colorScheme.onSurface
     }
     ListItem(
-        headlineContent = { Text(t.label.ifBlank { "(sans libellé)" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(app.moneypilot.domain.Text.prettyLabel(t.label).ifBlank { "(sans libellé)" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = { Text(amountText, color = color, style = MaterialTheme.typography.titleMedium) },
-        leadingContent = if (selected) { { Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) } } else null,
+        trailingContent = { Text(amountText, color = color, style = MaterialTheme.typography.titleSmall) },
+        leadingContent = {
+            when {
+                selected -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) }
+                t.kind == TxKind.TRANSFER -> app.moneypilot.ui.components.IconBadge(Icons.Rounded.SwapHoriz, MaterialTheme.colorScheme.outline, 40.dp)
+                else -> app.moneypilot.ui.components.CategoryBadge(t.categoryId?.let { catName[it] }, 40.dp)
+            }
+        },
         colors = androidx.compose.material3.ListItemDefaults.colors(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),

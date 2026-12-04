@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,13 +124,14 @@ fun AlertsScreen(vm: MainViewModel) {
         Alerts.Kind.BANK -> "Renouveler l'accès"
     }
     Scaffold(topBar = { BackTopBar("Alertes", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             if (list.isEmpty()) item {
                 MpCard(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.CheckCircle, null, tint = app.moneypilot.ui.theme.incomeColor())
-                        Spacer(Modifier.width(10.dp))
-                        Text("Rien à signaler : budgets tenus, aucun risque de découvert, aucun prélèvement suspect.", style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        app.moneypilot.ui.components.Illustration(app.moneypilot.R.drawable.ill_shield, 120.dp)
+                        Text("Rien à signaler", style = MaterialTheme.typography.titleMedium)
+                        Text("Budgets tenus, aucun risque de découvert, aucun prélèvement suspect.", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else item {

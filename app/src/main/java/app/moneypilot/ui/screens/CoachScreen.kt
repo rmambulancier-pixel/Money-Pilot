@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,7 +64,7 @@ fun CoachScreen(vm: MainViewModel) {
     var rate by rememberSaveable { mutableStateOf("3") }
 
     Scaffold(topBar = { BackTopBar("Coach", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad).imePadding()) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad).imePadding()) {
             item {
                 Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.padding(16.dp)) {

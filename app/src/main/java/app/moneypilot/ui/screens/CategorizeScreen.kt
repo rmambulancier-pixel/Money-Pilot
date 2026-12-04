@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,7 +51,7 @@ fun CategorizeScreen(vm: MainViewModel, bank: app.moneypilot.data.bank.BankServi
     val expenseNames = remember(cats) { cats.filter { !it.archived && it.kind == CategoryKind.EXPENSE }.map { it.name } }
 
     Scaffold(topBar = { BackTopBar("À catégoriser", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             item {
                 Text(
                     if (groups.isEmpty()) "Tout est catégorisé."

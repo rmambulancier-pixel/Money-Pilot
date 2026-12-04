@@ -1,5 +1,6 @@
 package app.moneypilot.ui.screens
 
+import app.moneypilot.ui.components.screenBg
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -77,17 +78,20 @@ fun SavingsPlanScreen(vm: MainViewModel) {
         }
     }
     Scaffold(topBar = { BackTopBar("Économies", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             item {
                 val dark = isDarkUi()
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF16975A), if (dark) HeroEndDark else HeroEnd)))) {
+                app.moneypilot.ui.components.Illustration(app.moneypilot.R.drawable.ill_piggy, 92.dp,
+                    Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp))
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF16975A), if (dark) HeroEndDark else HeroEnd))).padding(20.dp),
+                    Modifier.fillMaxWidth().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val w = Color.White
                     if (plan.spendLessCents > 0) {
-                        Text("Économies possibles", style = MaterialTheme.typography.labelLarge, color = w.copy(alpha = 0.8f))
+                        Text("Économies possibles", style = MaterialTheme.typography.labelLarge, color = w.copy(alpha = 0.8f), modifier = Modifier.padding(end = 90.dp))
                         Text("${Money.format(plan.spendLessCents)} par mois", style = MaterialTheme.typography.headlineMedium, color = w)
                         Text("soit ${Money.format(plan.spendLessCents * 12)} par an" + if (plan.certainCents > 0)
                             ", dont ${Money.format(plan.certainCents)} par mois sans rien changer à ton quotidien (doublons, frais)." else ".",
@@ -100,6 +104,7 @@ fun SavingsPlanScreen(vm: MainViewModel) {
                     Spacer(Modifier.height(4.dp))
                     Text("Calculé sur tes opérations, dans le téléphone. Ce sont des repères, pas des conseils financiers.",
                         style = MaterialTheme.typography.labelSmall, color = w.copy(alpha = 0.7f))
+                }
                 }
             }
             SavingsPlan.Section.entries.forEach { section ->

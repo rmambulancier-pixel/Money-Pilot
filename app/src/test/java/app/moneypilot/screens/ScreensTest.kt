@@ -52,10 +52,10 @@ import java.time.LocalDate
 class ScreensTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun setup(): Pair<MainViewModel, AppSettings> {
+    private fun setup(heavy: Boolean = false): Pair<MainViewModel, AppSettings> {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
-        runBlocking { seed(db) }
+        runBlocking { seed(db, heavy) }
         val vm = MainViewModel(Repository(db))
         // Le ViewModel tourne sur le fil principal de Robolectric : on le fait avancer au lieu de le bloquer.
         val end = System.currentTimeMillis() + 20_000
@@ -63,7 +63,11 @@ class ScreensTest {
             org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(50)
         }
         vm.setMonth(vm.currentMonth())
-        val settings = AppSettings(ctx).apply { lastBackupAt = System.currentTimeMillis() }
+        val settings = AppSettings(ctx).apply { lastBackupAt = if (heavy) 0L else System.currentTimeMillis() }
+        if (heavy) vm.pendingOps.value = mapOf(1L to listOf(
+            app.moneypilot.domain.importing.ImportedLine("p1", LocalDate.now(), -23_40, "STATION TOTAL"),
+            app.moneypilot.domain.importing.ImportedLine("p2", LocalDate.now(), -8_90, "BOULANGERIE DU MARCHE"),
+        ))
         return vm to settings
     }
 
@@ -81,9 +85,9 @@ class ScreensTest {
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
-    private fun run(name: String, content: @Composable (MainViewModel, AppSettings) -> Unit) {
+    private fun run(name: String, heavy: Boolean = false, content: @Composable (MainViewModel, AppSettings) -> Unit) {
         assumeTrue(System.getProperty("screens") == "true")
-        val (vm, s) = setup()
+        val (vm, s) = setup(heavy)
         shot(name, dark = System.getProperty("screens.dark") == "true") { content(vm, s) }
     }
 
@@ -93,11 +97,13 @@ class ScreensTest {
     @Test fun budgets() = run("budgets") { vm, _ -> BudgetsScreen(vm) }
     @Test fun plus() = run("plus") { vm, _ -> MoreScreen(vm) }
     @Test fun cycle() = run("cycle") { vm, s -> PayCycleScreen(vm, s) }
+    /** Cas chargé : paie en retard, budgets dépassés, sauvegarde absente, opérations à classer, paiements pas encore passés. */
+    @Test fun accueilCharge() = run("accueil-charge", heavy = true) { vm, s -> HomeScreen(vm, s.lastBackupAt, true, s) {} }
     @Test fun alertes() = run("alertes") { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
     @Test fun echeances() = run("echeances") { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
 
-    private suspend fun seed(db: AppDatabase) {
+    private suspend fun seed(db: AppDatabase, heavy: Boolean = false) {
         val today = LocalDate.now()
         val courant = db.wallets().insert(WalletEntity(name = "Compte courant", type = WalletType.COURANT, initialBalanceCents = 84_000))
         val epargne = db.wallets().insert(WalletEntity(name = "Livret A", type = WalletType.EPARGNE, initialBalanceCents = 320_000))
@@ -121,7 +127,9 @@ class ScreensTest {
         // Paie le 28 (fictive), sur quatre mois.
         for (k in 6 downTo 0) {
             val m = java.time.YearMonth.from(today).minusMonths(k.toLong())
-            add(m.atDay(28), 2_150_00, "Salaire", "VIR SALAIRE EMPLOYEUR", rule = rSalaire)
+            // Cas chargé : paie autour du 3, celle de ce mois-ci n'est pas encore arrivée.
+            if (heavy) { if (k >= 1) add(today.minusMonths(k.toLong()).minusDays(1), 2_150_00, "Salaire", "VIR SALAIRE EMPLOYEUR") }
+            else add(m.atDay(28), 2_150_00, "Salaire", "VIR SALAIRE EMPLOYEUR", rule = rSalaire)
             add(m.atDay(5), -650_00, "Logement", "LOYER", rule = rLoyer)
             add(m.atDay(8), -72_40, "Énergie", "ELECTRICITE")
             add(m.atDay(10), -19_99, "Télécom et abonnements", "FORFAIT MOBILE")
@@ -142,10 +150,21 @@ class ScreensTest {
         add(today, -64_90, "Restaurants", "BRASSERIE DU PORT")
         add(today, -15_99, "Télécom et abonnements", "NETFLIX")
         add(today, -12_40, "Alimentation", "BOULANGERIE")
+        if (heavy) {
+            listOf("PAYPAL EUROPE", "SUMUP BOUTIQUE", "VIR INST M DUPONT", "CB MAGASIN 12", "AMAZON MKTP", "PRLV SEPA DIVERS").forEachIndexed { i, l ->
+                add(today.minusDays(i.toLong() + 1), -(9_90L + i * 7_00), null, l)
+            }
+            add(today.minusDays(2), -120_00, "Transport", "GARAGE DU CENTRE")
+            add(today.minusDays(3), -80_00, "Divers", "CADEAU ANNIVERSAIRE")
+        }
         db.transactions().insertAll(txs)
         db.budgets().upsert(BudgetEntity(categoryId = c["Alimentation"]!!, monthlyLimitCents = 520_00))
         db.budgets().upsert(BudgetEntity(categoryId = c["Restaurants"]!!, monthlyLimitCents = 80_00))
         db.budgets().upsert(BudgetEntity(categoryId = c["Loisirs"]!!, monthlyLimitCents = 60_00))
+        if (heavy) {
+            db.budgets().upsert(BudgetEntity(categoryId = c["Transport"]!!, monthlyLimitCents = 100_00))
+            db.budgets().upsert(BudgetEntity(categoryId = c["Divers"]!!, monthlyLimitCents = 30_00))
+        }
         check(epargne > 0)
     }
 }

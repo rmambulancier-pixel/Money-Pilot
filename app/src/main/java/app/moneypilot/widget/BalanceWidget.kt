@@ -14,6 +14,7 @@ import app.moneypilot.domain.FinanceEngine
 import app.moneypilot.domain.LiveOps
 import app.moneypilot.domain.Money
 import app.moneypilot.domain.PayCycle
+import app.moneypilot.domain.SafeToSpend
 import app.moneypilot.domain.StatsEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,15 +68,18 @@ class BalanceWidget : AppWidgetProvider() {
                 val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
                 val cfg = app.settings.cycleConfig(s.transactions, s.categories)
                 val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
-                val projected = FinanceEngine.forecast(s.transactions, s.rules, period, today).projectedCents +
-                    bankPending.sumOf { it.amountCents } + live.sumOf { it.amountCents }
-                val perDay = StatsEngine.safePerDay(projected, today, period.end)
+                val safe = SafeToSpend.compute(s.wallets, s.transactions, s.rules, period, today, cfg,
+                    live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents })
                 val available = FinanceEngine.availableBalance(s.wallets, s.transactions)
-                val days = java.time.temporal.ChronoUnit.DAYS.between(today, period.end) + 1
                 val show = app.settings.widgetShowAmounts
                 fun m(c: Long) = if (show) Money.format(c) else "•••• €"
-                views.setTextViewText(R.id.widget_per_day, m(perDay))
-                views.setTextViewText(R.id.widget_caption, "sûr par jour pendant $days j")
+                views.setTextViewText(R.id.widget_per_day, m(safe.shownCents))
+                views.setTextViewText(R.id.widget_caption, when (safe.mode) {
+                    SafeToSpend.Mode.PER_DAY -> "sûr par jour pendant ${safe.daysLeft} j"
+                    SafeToSpend.Mode.UNTIL_PAY -> if (safe.next?.late == true) "à tenir, paie en retard" else "à tenir jusqu'à la paie"
+                    SafeToSpend.Mode.RESERVE -> "sur ta réserve, échéances déduites"
+                    SafeToSpend.Mode.NOTHING -> "plus rien de sûr à dépenser"
+                })
                 val t = LocalTime.now()
                 views.setTextViewText(R.id.widget_available, "Disponible ${m(available)} · ${"%02dh%02d".format(t.hour, t.minute)}")
             }

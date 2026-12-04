@@ -3,7 +3,15 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.11.0**
+Version actuelle : **0.12.0**
+
+## Nouveautés de la v0.12.0
+
+- Accueil refait : une carte principale (montant sûr), des tuiles « À voir » à faire défiler, une liste « À faire », l'anneau des dépenses depuis la paie, les comptes en cartes, les 3 prochaines échéances. Le reste vit dans les écrans dédiés.
+- Montant sûr unique (SafeToSpend), partagé par l'accueil, le widget et « Par jour ? » : le plus bas entre le budget de la période et la trésorerie (comptes − échéances jusqu'à la paie − paiements pas encore passés). Paie en retard ou à moins de 4 jours : total à tenir au lieu d'un montant par jour. Revenus épuisés : réserve affichée telle quelle.
+- Images : icône et couleur par catégorie (icônes Material étendues), avatars des marchands, illustrations originales (portefeuille, tirelire, bouclier, cible, ticket).
+- Budgets en cartes avec un trait d'avancement de la période ; opérations avec icônes, en-têtes de jour et total du jour ; seules les rentrées sont colorées.
+- Capture d'écran longue d'Android : fond explicite des listes (texte clair sur fond blanc auparavant).
 
 ## Nouveautés de la v0.11.0
 

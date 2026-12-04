@@ -1,5 +1,9 @@
 package app.moneypilot.ui.screens
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -87,47 +91,62 @@ fun BudgetsScreen(vm: MainViewModel) {
     val totalLimit = withBudget.sumOf { limits[it.id] ?: 0L }
     val totalSpent = withBudget.sumOf { spent[it.id] ?: 0L }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    var showAll by remember { mutableStateOf(false) }
+    val today = LocalDate.now()
+    // Avancement de la période : sert de repère « à ce stade, tu devrais en être à… ».
+    val pace = remember(period, today) {
+        if (today.isBefore(period.start)) 0f else if (today.isAfter(period.end)) 1f
+        else (java.time.temporal.ChronoUnit.DAYS.between(period.start, today) + 1).toFloat() / period.days
+    }
+    val statuses = withBudget.map { c -> c to FinanceEngine.BudgetStatus(c.id, limits[c.id] ?: 0L, spent[c.id] ?: 0L) }
+    val over = statuses.filter { it.second.exceeded }.sortedByDescending { it.second.spentCents - it.second.limitCents }
+    val ok = statuses.filter { !it.second.exceeded }.sortedByDescending { it.second.ratio }
+    val unbudgetedSpent = withoutBudget.filter { (spent[it.id] ?: 0L) > 0 }.sortedByDescending { spent[it.id] ?: 0L }
+    val unbudgetedRest = withoutBudget.filter { (spent[it.id] ?: 0L) <= 0 }
+
+    LazyColumn(Modifier.fillMaxSize().screenBg(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
-        if (withBudget.isNotEmpty()) {
-            item {
-                Text(
-                    "Budgets : ${Money.format(totalSpent)} dépensés sur ${Money.format(totalLimit)}",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-            item { SectionTitle("Avec budget") }
-        }
-        items(withBudget, key = { it.id }) { c ->
-            val s = FinanceEngine.BudgetStatus(c.id, limits[c.id] ?: 0L, spent[c.id] ?: 0L)
-            Column(Modifier.fillMaxWidth().clickable { editing = c }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(c.name, style = MaterialTheme.typography.bodyLarge)
-                    Text("${Money.format(s.spentCents)} / ${Money.format(s.limitCents)}",
-                        color = if (s.exceeded) expenseColor() else MaterialTheme.colorScheme.onSurface)
+        if (withBudget.isEmpty()) item {
+            app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    app.moneypilot.ui.components.Illustration(app.moneypilot.R.drawable.ill_target, 110.dp)
+                    Text("Fixe-toi des plafonds", style = MaterialTheme.typography.titleMedium)
+                    Text("Appuie sur une catégorie ci-dessous pour lui donner un budget mensuel. MoneyPilot te prévient avant le dépassement.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                LinearProgressIndicator(
-                    progress = { s.ratio.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    color = if (s.exceeded) expenseColor() else MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    if (s.exceeded) "Dépassé de ${Money.format(-s.remainingCents)}" else "Reste ${Money.format(s.remainingCents)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (s.exceeded) expenseColor() else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            }
+        } else item {
+            BudgetSummary(totalSpent, totalLimit, over.size, withBudget.size, pace)
+        }
+        if (over.isNotEmpty()) {
+            item { SectionTitle("Dépassés") }
+            item { BudgetGroup(over, pace) { editing = it } }
+        }
+        if (ok.isNotEmpty()) {
+            item { SectionTitle("Dans les clous") }
+            item { BudgetGroup(ok, pace) { editing = it } }
+        }
+        item { SectionTitle("Sans budget") }
+        item {
+            app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
+                val list = unbudgetedSpent + if (showAll) unbudgetedRest else emptyList()
+                list.forEachIndexed { i, c ->
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth().clickable { editing = c }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        app.moneypilot.ui.components.CategoryBadge(c.name, 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                            Text("Fixer un budget", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(Money.format(spent[c.id] ?: 0L), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                if (unbudgetedRest.isNotEmpty()) TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 6.dp)) {
+                    Text(if (showAll) "Masquer les catégories sans dépense" else "${unbudgetedRest.size} catégories sans dépense ce mois-ci")
+                }
             }
         }
-        item { SectionTitle("Sans budget (appuyez pour en fixer un)") }
-        items(withoutBudget, key = { "n${it.id}" }) { c ->
-            ListItem(
-                headlineContent = { Text(c.name) },
-                trailingContent = { Text(Money.format(spent[c.id] ?: 0L)) },
-                modifier = Modifier.clickable { editing = c },
-            )
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 
     editing?.let { c ->
@@ -154,6 +173,79 @@ fun BudgetsScreen(vm: MainViewModel) {
     }
 }
 
+/** Résumé : anneau dépensé / prévu, et le repère de l'avancement de la période. */
+@Composable
+private fun BudgetSummary(spent: Long, limit: Long, overCount: Int, count: Int, pace: Float) {
+    val ratio = if (limit > 0) spent.toFloat() / limit else 0f
+    val color = when {
+        ratio > 1f -> expenseColor()
+        ratio > pace + 0.05f -> androidx.compose.ui.graphics.Color(0xFFF59E0B)
+        else -> incomeColor()
+    }
+    app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                app.moneypilot.ui.components.Donut(listOf(minOf(spent, limit) to color, (limit - spent).coerceAtLeast(0) to androidx.compose.ui.graphics.Color.Transparent),
+                    Modifier.fillMaxSize(), thickness = 12.dp)
+                Text("${(ratio * 100).toInt()} %", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = color)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (spent > limit) "Dépassé de ${Money.formatWhole(spent - limit)}" else "Reste ${Money.formatWhole(limit - spent)}",
+                    style = MaterialTheme.typography.titleMedium, color = if (spent > limit) expenseColor() else MaterialTheme.colorScheme.onSurface)
+                Text("${Money.formatWhole(spent)} dépensés sur ${Money.formatWhole(limit)} prévus", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (overCount == 0) "Aucun budget dépassé" else "$overCount budget${if (overCount > 1) "s" else ""} dépassé${if (overCount > 1) "s" else ""} sur $count",
+                    style = MaterialTheme.typography.bodySmall, color = if (overCount > 0) expenseColor() else incomeColor())
+                Text("Le trait sur chaque barre marque l'avancement de la période (${(pace * 100).toInt()} %) : à sa gauche, tu es dans les temps.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetGroup(list: List<Pair<CategoryEntity, FinanceEngine.BudgetStatus>>, pace: Float, onEdit: (CategoryEntity) -> Unit) {
+    app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
+        list.forEachIndexed { i, (c, s) ->
+            if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().clickable { onEdit(c) }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                app.moneypilot.ui.components.CategoryBadge(c.name, 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f))
+                        Text("${Money.formatWhole(s.spentCents)} / ${Money.formatWhole(s.limitCents)}", style = MaterialTheme.typography.labelLarge)
+                    }
+                    PaceBar(s.ratio, pace)
+                    Text(if (s.exceeded) "Dépassé de ${Money.format(-s.remainingCents)}" else "Reste ${Money.format(s.remainingCents)}",
+                        style = MaterialTheme.typography.bodySmall, color = if (s.exceeded) expenseColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Barre de budget avec un trait à l'avancement de la période : à gauche du trait, tu es dans les temps. */
+@Composable
+private fun PaceBar(ratio: Float, pace: Float) {
+    val fill = when {
+        ratio > 1f -> expenseColor()
+        ratio > pace + 0.05f -> androidx.compose.ui.graphics.Color(0xFFF59E0B)
+        else -> incomeColor()
+    }
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val tick = MaterialTheme.colorScheme.onSurfaceVariant
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = r)
+        drawRoundRect(fill, size = androidx.compose.ui.geometry.Size(size.width * ratio.coerceIn(0f, 1f), size.height), cornerRadius = r)
+        val x = size.width * pace.coerceIn(0f, 1f)
+        drawLine(tick, androidx.compose.ui.geometry.Offset(x, -2f), androidx.compose.ui.geometry.Offset(x, size.height + 2f), strokeWidth = 2.dp.toPx())
+    }
+}
+
 // ======================= ÉCHÉANCES =======================
 
 @Composable
@@ -176,7 +268,7 @@ fun ScheduleScreen(vm: MainViewModel) {
             FloatingActionButton(onClick = { vm.push(Route.RuleEditor()) }) { Icon(Icons.Filled.Add, "Nouvelle échéance") }
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
             item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             item {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

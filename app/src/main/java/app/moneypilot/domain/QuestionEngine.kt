@@ -28,6 +28,7 @@ class QuestionEngine(
     private val today: LocalDate,
     /** Période en cours (cycle de paie ou mois civil). */
     private val period: DateRange = PayCycle.calendar(YearMonth.from(today)),
+    private val cycle: PayCycle.Config = PayCycle.Config(PayCycle.Mode.CALENDAR),
 ) {
     data class Answer(val text: String, val understood: Boolean)
 
@@ -175,11 +176,16 @@ class QuestionEngine(
     }
 
     private fun safePerDay(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, period, today)
-        val perDay = StatsEngine.safePerDay(f.projectedCents, today, period.end)
-        val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, period.end) + 1
-        return if (f.projectedCents <= 0) Answer("Ton reste à vivre prévu est de ${Money.format(f.projectedCents)} : rien de sûr à dépenser d'ici la fin de la période.", true)
-        else Answer("Tu peux dépenser environ ${Money.format(perDay)} par jour pendant les $daysLeft jours restants (reste à vivre prévu : ${Money.format(f.projectedCents)}).", true)
+        val s = SafeToSpend.compute(wallets, txs, rules, period, today, cycle)
+        return when (s.mode) {
+            SafeToSpend.Mode.PER_DAY -> Answer("Tu peux dépenser environ ${Money.format(s.shownCents)} par jour pendant les ${s.daysLeft} jours restants " +
+                "(${Money.format(s.totalCents)} au total, échéances déduites).", true)
+            SafeToSpend.Mode.UNTIL_PAY -> Answer(if (s.next?.late == true) "Ta paie n'est pas encore arrivée. D'ici là, ${Money.format(s.totalCents)} restent sûrs à dépenser, échéances déduites."
+                else "La paie arrive bientôt : ${Money.format(s.totalCents)} restent sûrs à dépenser d'ici là, échéances déduites.", true)
+            SafeToSpend.Mode.RESERVE -> Answer("Les revenus de la période sont dépensés. Tes comptes gardent ${Money.format(s.cashCents)} une fois les échéances payées : " +
+                "c'est ta réserve des mois précédents.", true)
+            SafeToSpend.Mode.NOTHING -> Answer("Rien de sûr à dépenser : les échéances à venir dépassent ce qu'il y a sur les comptes (${Money.format(s.cashCents)}).", true)
+        }
     }
 
     private fun balance(q: String): Answer {
