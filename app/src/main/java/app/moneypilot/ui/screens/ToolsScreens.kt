@@ -119,7 +119,7 @@ fun InvestmentsScreen(vm: MainViewModel, settings: AppSettings) {
                     val cents = Money.parseEurosToCents(value) ?: return@Button
                     vm.run {
                         val (id, n) = setupInvestWallet("Placements Revolut", cents)
-                        settings.investWalletId = id; settings.investValueDay = today.toEpochDay(); walletId = id
+                        settings.investWalletId = id; settings.investValueDay = today.toEpochDay(); settings.anchorWallet(id); walletId = id
                         vm.toast("Placements suivis : $n mouvement(s) rangé(s)")
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Suivre mes placements") }
@@ -145,7 +145,7 @@ fun InvestmentsScreen(vm: MainViewModel, settings: AppSettings) {
                 AmountField(value, { value = it }, label = "Nouvelle valeur affichée par Revolut (€)")
                 OutlinedButton(enabled = Money.parseEurosToCents(value) != null, onClick = {
                     val cents = Money.parseEurosToCents(value) ?: return@OutlinedButton
-                    vm.run("Valeur mise à jour") { setWalletValue(wallet.id, cents); settings.investValueDay = today.toEpochDay(); value = "" }
+                    vm.run("Valeur mise à jour") { setWalletValue(wallet.id, cents); settings.investValueDay = today.toEpochDay(); settings.anchorWallet(wallet.id); value = "" }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Mettre à jour la valeur") }
                 Text("Les placements comptent dans le total « tous comptes », pas dans le disponible ni dans le matelas de sécurité : " +
                     "leur valeur varie et les revendre prend quelques jours.", style = MaterialTheme.typography.bodySmall)

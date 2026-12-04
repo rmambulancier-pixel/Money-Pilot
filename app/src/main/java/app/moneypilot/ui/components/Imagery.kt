@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.VolunteerActivism
@@ -90,6 +91,7 @@ object CategoryStyle {
         Style(listOf("SALAIRE", "PAIE", "REVENU"), Icons.Rounded.Work, Color(0xFF2EB872)),
         Style(listOf("REMBOURSEMENT"), Icons.Rounded.CurrencyExchange, Color(0xFF26A69A)),
         Style(listOf("VENTE"), Icons.Rounded.Storefront, Color(0xFF00897B)),
+        Style(listOf("ACHATS POUR LA REVENTE", "REVENTE"), Icons.Rounded.Inventory2, Color(0xFF00897B)),
         Style(listOf("VIREMENTS ENVOYES", "VIREMENT ENVOYE"), Icons.AutoMirrored.Rounded.Send, Color(0xFF7E8CA0)),
         Style(listOf("VIREMENTS RECUS", "VIREMENT RECU"), Icons.AutoMirrored.Rounded.CallReceived, Color(0xFF7E8CA0)),
         Style(listOf("ENFANT", "FAMILLE", "CRECHE"), Icons.Rounded.FamilyRestroom, Color(0xFFFFA726)),

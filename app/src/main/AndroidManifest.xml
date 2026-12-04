@@ -13,6 +13,9 @@
     <!-- Reconnaissance vocale du téléphone (dictée des dépenses), et ouverture de l'app Revolut depuis le pilote d'épargne. -->
     <queries>
         <package android:name="com.revolut.revolut" />
+        <!-- Étal (Vinted Assistant) : échange local de ventes et d'achats, si l'utilisateur l'active. -->
+        <package android:name="fr.vintedassistant.mobile" />
+        <provider android:authorities="fr.vintedassistant.mobile.echange" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
@@ -81,6 +84,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Échange avec Étal : lisible par Étal seul (paquet et certificat vérifiés dans le code), échange activé
+             par l'utilisateur, lecture seule, virements des plateformes et achats pour la revente uniquement. -->
+        <provider
+            android:name=".exchange.EchangeProvider"
+            android:authorities="app.moneypilot.echange"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- Widget d'écran d'accueil : calculé localement, aucune connexion. -->
         <receiver

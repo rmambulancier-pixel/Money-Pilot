@@ -3,7 +3,13 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.12.1**
+Version actuelle : **0.13.0**
+
+## Nouveautés de la v0.13.0
+
+- Épargne, placements et espèces ne s'affichent plus jamais en négatif. Le solde de l'épargne est reconstitué à partir des virements ; les intérêts, que la banque ne transmet pas, manquaient : quand on retire tout, intérêts compris, le solde passait sous zéro. Le solde de départ est relevé du strict nécessaire, à partir du dernier solde saisi. Nouveau : « Solde réel aujourd'hui » dans la fiche d'un compte non relié, pour le recaler sur la banque.
+- « À venir » : une échéance passée mais pas encore prélevée est annoncée comme telle (« prévu hier, pas encore passé »).
+- Échange avec Étal (Vinted Assistant), sur le téléphone, après accord (« Relier Étal » dans « À faire », ou Plus, Sécurité) : les paiements du stock passent en « Achats pour la revente » et sortent des budgets du foyer ; « Gagner plus » montre les ventes par plateforme, la marge, le stock et le seuil de déclaration. Étal reçoit les virements des plateformes et les achats pour la revente, rien d'autre. Contrat : `docs/echange-etal.md`.
 
 ## Nouveautés de la v0.12.1
 

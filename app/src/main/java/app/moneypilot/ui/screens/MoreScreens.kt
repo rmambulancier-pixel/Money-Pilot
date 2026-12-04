@@ -185,6 +185,8 @@ fun WalletsScreen(vm: MainViewModel) {
 @Composable
 fun WalletEditorScreen(vm: MainViewModel, route: Route.WalletEditor) {
     val wallets by vm.wallets.collectAsStateWithLifecycle()
+    val links by vm.bankLinks.collectAsStateWithLifecycle()
+    var real by rememberSaveable { mutableStateOf("") }
     val existing = wallets.firstOrNull { it.id == route.walletId }
     var init by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -222,6 +224,19 @@ fun WalletEditorScreen(vm: MainViewModel, route: Route.WalletEditor) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(archived, { archived = it }); Spacer(Modifier.padding(6.dp)); Text("Archivé (masqué, historique conservé)")
                 }
+            }
+            if (existing != null && links.none { it.walletId == existing.id }) {
+                androidx.compose.material3.HorizontalDivider()
+                Text("Solde réel aujourd'hui", style = MaterialTheme.typography.titleSmall)
+                Text("Ce compte n'est pas relié à la banque : MoneyPilot reconstitue son solde à partir des virements vus depuis tes " +
+                    "autres comptes, sans les intérêts. Recopie le solde affiché par ta banque pour le recaler, sans créer d'opération.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AmountField(real, { real = it }, label = "Solde affiché par la banque (€)")
+                androidx.compose.material3.OutlinedButton(enabled = Money.parseEurosToCents(real) != null, onClick = {
+                    val c = Money.parseEurosToCents(real) ?: return@OutlinedButton
+                    vm.run("Solde recalé", then = vm::pop) { setWalletValue(existing.id, c); vm.settings?.anchorWallet(existing.id) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Recaler le solde") }
+                androidx.compose.material3.HorizontalDivider()
             }
             Button(
                 enabled = canSave,
@@ -626,7 +641,9 @@ fun SecurityScreen(
     var lock by remember { mutableStateOf(settings.lockEnabled) }
     var secure by remember { mutableStateOf(settings.secureScreen) }
     var widgetAmounts by remember { mutableStateOf(settings.widgetShowAmounts) }
+    var etal by remember { mutableStateOf(settings.echangeEtal) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
     var delay by remember { mutableStateOf(settings.relockDelaySeconds) }
     var wipeStep by remember { mutableStateOf(0) }
     var wipeText by remember { mutableStateOf("") }
@@ -669,6 +686,14 @@ fun SecurityScreen(
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(widgetAmounts, { widgetAmounts = it; settings.widgetShowAmounts = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
+            }
+            if (etalHere || etal) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Échange avec Étal")
+                    Text("Étal lit les virements de Vinted, eBay et Leboncoin et tes achats pour la revente, rien d'autre ; " +
+                        "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })
             }
             HorizontalDivider()
             Text("Zone de danger", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)

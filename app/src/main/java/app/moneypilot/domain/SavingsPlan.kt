@@ -36,7 +36,8 @@ object SavingsPlan {
 
     /** Catégories qu'on ne « réduit » pas en un geste : contrats, impôts, santé, dettes. */
     private val FIXED = setOf("LOGEMENT", "LOYER", "CREDITS", "CREDIT", "IMPOTS ET TAXES", "IMPOTS", "ASSURANCES", "SANTE", "EPARGNE",
-        "PLACEMENTS", "INVESTISSEMENTS", "SALAIRE", "VIREMENTS", "VIREMENTS ENVOYES", "VIREMENTS RECUS", "PROCHES", "FAMILLE", "ENFANTS", "PENSION", "ENERGIE", "TELECOM ET ABONNEMENTS")
+        "PLACEMENTS", "INVESTISSEMENTS", "SALAIRE", "VIREMENTS", "VIREMENTS ENVOYES", "VIREMENTS RECUS", "PROCHES", "FAMILLE", "ENFANTS", "PENSION", "ENERGIE", "TELECOM ET ABONNEMENTS",
+        "ACHATS POUR LA REVENTE")
 
     private val FEES = listOf("FRAIS", "COMMISSION", "AGIOS", "COTISATION CARTE", "INTERETS DEBITEURS", "FEE", "FEES", "PENALITE", "REJET")
 
@@ -48,6 +49,8 @@ object SavingsPlan {
         /** Point bas prévu des comptes courants sur 60 jours (null = pas de prévision). */
         lowestCents: Long? = null,
         salaryDays: List<LocalDate> = emptyList(),
+        /** Activité lue dans Étal (Vinted Assistant) quand l'échange est activé : ventes réelles, coûts, stock. */
+        etal: Echange.Activite? = null,
     ): Plan {
         val ideas = ArrayList<Idea>()
         val active = txs.filter(::ok)
@@ -195,7 +198,25 @@ object SavingsPlan {
         val salesIds = cats.filter { Text.fold(it.name) == "VENTES" }.map { it.id }.toSet()
         val sales = active.filter { it.kind == TxKind.INCOME && it.categoryId in salesIds && it.amountCents > 0 }
         val recentSales = sales.filter { it.dateEpochDay >= from90 }
-        if (recentSales.size >= 3) {
+        val shop = etal?.let { Echange.bilan(it, today) }
+        if (shop != null && (shop.byPlatform.isNotEmpty() || (shop.stock?.pieces ?: 0) > 0)) {
+            val n = shop.byPlatform.values.sum()
+            val split = if (shop.byPlatform.size > 1) " (" + shop.byPlatform.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" } + ")" else ""
+            val dac7 = when {
+                shop.dac7Reached.isNotEmpty() -> " Seuil de déclaration atteint sur ${shop.dac7Reached.joinToString(" et ")} (30 ventes ou 2 000 € par plateforme) : " +
+                    "elle transmet tes ventes au fisc et te demande un court formulaire. Ce n'est pas un impôt en soi ; acheter pour revendre est une activité à déclarer."
+                shop.dac7Near.isNotEmpty() -> " " + shop.dac7Near.entries.joinToString(" ; ") { (p, left) ->
+                    "$left vente${if (left > 1) "s" else ""} avant le seuil de déclaration sur $p" } + "."
+                else -> ""
+            }
+            ideas += Idea(Section.EARN, "Ta boutique (Étal)",
+                "${today.year} : $n vente${if (n > 1) "s" else ""}$split, ${Money.format(shop.revenue)}, soit ${Money.format(shop.margin)} de marge " +
+                    "après pièces, frais et emballages." +
+                    (shop.bestMonth?.let { (m, v) -> " Meilleur mois : ${Insights.monthName(m)} (${Money.format(v)})." } ?: "") +
+                    (shop.stock?.takeIf { it.pieces > 0 }?.let { st -> " Stock : ${st.pieces} pièce${if (st.pieces > 1) "s" else ""} " +
+                        "(${Money.format(st.valeurCout)} au prix d'achat), dont ${st.enLigne} en ligne." } ?: "") + dac7,
+                shop.monthlyMargin.coerceAtLeast(0))
+        } else if (recentSales.size >= 3) {
             val year = sales.filter { day(it).year == today.year }
             val n = year.size
             val total = year.sumOf { it.amountCents }

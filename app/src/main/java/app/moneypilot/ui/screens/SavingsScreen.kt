@@ -51,9 +51,10 @@ fun rememberSavingsPlan(vm: MainViewModel): SavingsPlan.Plan {
     val cycle by vm.cycle.collectAsStateWithLifecycle()
     val forecasts = rememberForecasts(vm)
     val lowest = forecasts.householdOrSingle()?.min?.balanceCents
-    val state = androidx.compose.runtime.produceState(SavingsPlan.Plan(emptyList()), wallets, cats, txs, lowest, cycle) {
+    val etal by vm.etal.collectAsStateWithLifecycle()
+    val state = androidx.compose.runtime.produceState(SavingsPlan.Plan(emptyList()), wallets, cats, txs, lowest, cycle, etal) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            SavingsPlan.build(wallets, cats, txs, LocalDate.now(), lowest, cycle.paydays)
+            SavingsPlan.build(wallets, cats, txs, LocalDate.now(), lowest, cycle.paydays, etal)
         }
     }
     return state.value

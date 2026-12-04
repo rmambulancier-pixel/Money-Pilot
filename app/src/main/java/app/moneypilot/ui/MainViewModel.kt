@@ -250,6 +250,12 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     /** Portefeuille d'épargne configuré (0 = aucun), fourni par l'activité. */
     var savingsWalletId: () -> Long = { 0L }
     var investWalletId: () -> Long = { 0L }
+    /** Réglages, fournis par l'activité (soldes saisis, échange avec Étal). */
+    var settings: app.moneypilot.AppSettings? = null
+    /** Contexte de l'application, pour lire Étal (Vinted Assistant) quand l'échange est activé. */
+    var appContext: android.content.Context? = null
+    /** Dernière activité lue dans Étal (ventes, commandes fournisseurs), null si pas d'échange. */
+    val etal = MutableStateFlow<app.moneypilot.domain.Echange.Activite?>(null)
     /** Prévient l'activité après une synchro (paiements en attente), pour le widget. */
     var onSynced: (Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>) -> Unit = {}
     /** IA du téléphone, fournie par l'activité. */
@@ -268,6 +274,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
                 onSynced(pendingOps.value)
                 pendingReviews.value = r.reviews.map { ImportSession(it.title, it.walletId, "BANK", it.plan, it.linkId, it.bankBalanceCents) }
                 if (r.duplicates > 0) toast("${r.duplicates} doublon(s) d'import mis à la corbeille")
+                // Nouvelles opérations : rangement (soldes impossibles, achats pour la revente) sans attendre le prochain démarrage.
+                if (r.added > 0 || r.transfers > 0) cleanup()
                 if (r.added > 0 || r.transfers > 0) {
                     toast(listOfNotNull(
                         if (r.added > 0) "${r.added} nouvelle(s) opération(s) bancaire(s)" else null,
@@ -307,6 +315,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             repo.linkRulesToTransactions()
             repo.prettifyRuleLabels()
             repo.classifyEmployerPayments()
+            repo.fixImpossibleNegatives(settings?.walletAnchors ?: emptyMap())
+            syncEtal()
             app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
             saveCleanupSignature(repo.dataSignature())
             when {
@@ -319,6 +329,21 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             }
         }
     }
+
+    /**
+     * Échange avec Étal (Vinted Assistant), s'il est activé : lit ses ventes et ses achats fournisseurs, puis classe
+     * les paiements bancaires correspondants en « Achats pour la revente » (ils sortent des budgets du foyer).
+     */
+    suspend fun syncEtal() {
+        val ctx = appContext ?: return
+        if (settings?.echangeEtal != true) { etal.value = null; return }
+        val a = app.moneypilot.exchange.EtalClient.read(ctx) ?: return
+        etal.value = a
+        val n = repo.applyEtalPurchases(a)
+        if (n > 0) toast("$n achat(s) pour la revente reconnu(s) grâce à Étal")
+    }
+
+    fun refreshEtal() { viewModelScope.launch(Dispatchers.IO) { syncEtal() } }
 
     fun merge(keep: WalletEntity, remove: WalletEntity) = run {
         val p = mergeWallets(keep.id, remove.id)

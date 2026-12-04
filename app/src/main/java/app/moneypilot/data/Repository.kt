@@ -153,6 +153,8 @@ class Repository(private val db: AppDatabase) {
             CategoryEntity(name = "Animaux", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
             CategoryEntity(name = "Éducation et formation", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
             CategoryEntity(name = "Dons", kind = app.moneypilot.domain.CategoryKind.EXPENSE),
+            // Stock acheté pour être revendu (Étal) : hors budgets du foyer.
+            CategoryEntity(name = app.moneypilot.domain.Echange.RESALE_CATEGORY, kind = app.moneypilot.domain.CategoryKind.EXPENSE),
         ).filter { (it.name to it.kind) !in existing }.forEach { db.categories().insert(it) }
     }
 
@@ -381,6 +383,45 @@ class Repository(private val db: AppDatabase) {
         val n = convertInvestMoves(id)
         setWalletValue(id, valueCents)
         return id to n
+    }
+
+    /**
+     * Épargne, placements, espèces : un solde reconstitué sous zéro est impossible. Le solde de départ est relevé du strict
+     * nécessaire (intérêts ou gains que la banque ne transmet pas). [anchors] : jour du dernier solde saisi, par
+     * portefeuille ; à défaut, le jour de sa création. Retourne le nombre de comptes corrigés.
+     */
+    suspend fun fixImpossibleNegatives(anchors: Map<Long, Long>): Int = db.withTransaction {
+        val all = db.transactions().getAll()
+        val zone = java.time.ZoneId.systemDefault()
+        var n = 0
+        db.wallets().getAll().filter { !it.archived && it.type in app.moneypilot.domain.NonNegative.TYPES }.forEach { w ->
+            val from = anchors[w.id] ?: java.time.Instant.ofEpochMilli(w.createdAt).atZone(zone).toLocalDate().toEpochDay()
+            val missing = app.moneypilot.domain.NonNegative.deficit(w, all, from)
+            if (missing > 0) { db.wallets().update(w.copy(initialBalanceCents = w.initialBalanceCents + missing)); n++ }
+        }
+        n
+    }
+
+    // ---------- Échange avec Étal (Vinted Assistant) ----------
+
+    suspend fun echangeBanque(depuis: LocalDate, now: String): app.moneypilot.domain.Echange.Banque =
+        app.moneypilot.domain.Echange.banque(db.transactions().getAll(), db.categories().getAll(), depuis, now)
+
+    /**
+     * Paiements qui règlent une commande fournisseur ou une fourniture d'Étal : classés en « Achats pour la revente ».
+     * Aucune règle apprise (un magasin comme Action sert aussi au foyer). Retourne le nombre d'opérations reclassées.
+     */
+    suspend fun applyEtalPurchases(a: app.moneypilot.domain.Echange.Activite): Int = db.withTransaction {
+        ensureDefaultCategories()
+        val cat = db.categories().getAll().firstOrNull {
+            Text.fold(it.name) == Text.fold(app.moneypilot.domain.Echange.RESALE_CATEGORY) && it.kind == app.moneypilot.domain.CategoryKind.EXPENSE
+        } ?: return@withTransaction 0
+        val all = db.transactions().getAll()
+        val ids = app.moneypilot.domain.Echange.purchaseMatches(all, a)
+        val now = System.currentTimeMillis()
+        val change = all.filter { it.id in ids && it.categoryId != cat.id }
+        change.forEach { db.transactions().update(it.copy(categoryId = cat.id, updatedAt = now)) }
+        change.size
     }
 
     /** Valeur constatée d'un portefeuille (placements) : le solde de départ est ajusté pour l'atteindre, sans créer d'opération. */

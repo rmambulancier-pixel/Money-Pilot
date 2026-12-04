@@ -165,6 +165,21 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("last_backup_at", 0L)
         set(v) = prefs.edit().putLong("last_backup_at", v).apply()
 
+    /** Jour du dernier solde saisi à la main, par portefeuille (« id:jour ») : la vérification des soldes impossibles part de là. */
+    var walletAnchors: Map<Long, Long>
+        get() = prefs.getString("wallet_anchors", "")!!.split(',').mapNotNull { p ->
+            val (a, b) = p.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+            (a.toLongOrNull() ?: return@mapNotNull null) to (b.toLongOrNull() ?: return@mapNotNull null)
+        }.toMap()
+        set(v) = prefs.edit().putString("wallet_anchors", v.entries.joinToString(",") { "${it.key}:${it.value}" }).apply()
+
+    fun anchorWallet(id: Long, day: Long = java.time.LocalDate.now().toEpochDay()) { walletAnchors = walletAnchors + (id to day) }
+
+    /** Échange avec Étal (Vinted Assistant), activé par l'utilisateur. */
+    var echangeEtal: Boolean
+        get() = prefs.getBoolean("echange_etal", false)
+        set(v) = prefs.edit().putBoolean("echange_etal", v).apply()
+
     /** Rapprochements de remboursement refusés (« idRevenu:idDépense »), pour ne plus les proposer. */
     var refundDismissed: Set<String>
         get() = prefs.getString("refund_dismissed", "")!!.split(',').filter { it.isNotBlank() }.toSet()

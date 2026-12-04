@@ -247,6 +247,8 @@ class MainActivity : FragmentActivity() {
             vm.cycleMode.value = runCatching { PayCycle.Mode.valueOf(app.settings.payCycleMode) }.getOrDefault(PayCycle.Mode.AUTO)
             vm.cycleDay.value = app.settings.payCycleDay
             vm.investWalletId = { app.settings.investWalletId }
+            vm.settings = app.settings
+            vm.appContext = app
             vm.cleanupSignature = { app.settings.cleanupSignature }
             vm.saveCleanupSignature = { app.settings.cleanupSignature = it }
             vm.onSynced = { p -> app.bankPending = p; BalanceWidget.refresh(app) }

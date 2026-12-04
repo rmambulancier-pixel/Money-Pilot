@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -200,6 +201,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
     val plan = rememberSavingsPlan(vm)
     var refundDismissed by remember { mutableStateOf(settings.refundDismissed) }
+    val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
+    var etalOn by remember { mutableStateOf(settings.echangeEtal) }
     val refunds = remember(txs, cats, refundDismissed) { app.moneypilot.domain.BudgetInsights.refunds(txs, cats, today, refundDismissed) }
     var crashed by remember { mutableStateOf(app.moneypilot.diag.Diagnostics.lastCrash(ctx) != null) }
 
@@ -313,6 +316,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             if (bankConfigured && links.isNotEmpty() && !app.moneypilot.widget.LiveNotificationService.isEnabled(ctx) && liveOps.isEmpty())
                 add(TodoData(Icons.Rounded.NotificationsActive, Color(0xFF8E7CFF), "Activer les paiements en direct", "Solde à la seconde, grâce aux notifications Revolut") { vm.push(Route.LiveOps) })
             if (!bankConfigured && hasData) add(TodoData(MpIcons.Bank, Color(0xFF4F8DFF), "Relier mes comptes bancaires", "Synchronisation automatique, accès en lecture seule") { vm.push(Route.Bank) })
+            if (etalHere && !etalOn) add(TodoData(Icons.Rounded.Storefront, Color(0xFF00897B), "Relier Étal",
+                "Ventes, marge et achats de stock, sans rien saisir") { sheet = "etal" })
         }
         if (todo.isNotEmpty()) {
             item { SectionTitle("À faire") }
@@ -402,6 +407,24 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 onRefuse = { refundDismissed = refundDismissed + m.key; settings.refundDismissed = refundDismissed }) }
         }
     }
+    if (sheet == "etal") ModalBottomSheet(onDismissRequest = { sheet = null }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Relier Étal", style = MaterialTheme.typography.titleLarge)
+            Text("Les deux applications échangent sur ce téléphone, sans internet :", style = MaterialTheme.typography.bodyMedium)
+            Text("• MoneyPilot lit tes ventes et tes commandes fournisseurs. Les paiements de ton stock passent en « Achats pour la revente » " +
+                "et sortent des budgets du foyer ; « Gagner plus » montre ta vraie marge.", style = MaterialTheme.typography.bodyMedium)
+            Text("• Étal lit les virements de Vinted, eBay et Leboncoin arrivés sur tes comptes, et tes achats pour la revente. " +
+                "Aucune autre opération, aucun solde.", style = MaterialTheme.typography.bodyMedium)
+            Text("Seule l'application Étal signée par sa clé y a accès. Tu peux couper l'échange dans Plus, Sécurité.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { sheet = null }) { Text("Plus tard") }
+                androidx.compose.material3.Button(onClick = {
+                    settings.echangeEtal = true; etalOn = true; sheet = null; vm.refreshEtal()
+                }) { Text("Relier") }
+            }
+        }
+    }
     if (sheet == "pilot" && pilot != null) ModalBottomSheet(onDismissRequest = { sheet = null }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -434,9 +457,12 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     if (setupSavings) SavingsSetupDialog(vm, settings, app.moneypilot.domain.SavingsMoves.candidates(txs).size) { setupSavings = false }
 }
 
-private fun whenLabel(d: LocalDate, today: LocalDate): String = when (d) {
-    today -> "aujourd'hui"
-    today.plusDays(1) -> "demain"
+private fun whenLabel(d: LocalDate, today: LocalDate): String = when {
+    d == today -> "aujourd'hui"
+    d == today.plusDays(1) -> "demain"
+    // Échéance passée mais pas encore prélevée : on le dit, au lieu d'afficher une date passée dans « À venir ».
+    d == today.minusDays(1) -> "prévu hier, pas encore passé"
+    d.isBefore(today) -> "prévu le ${d.frShort()}, pas encore passé"
     else -> d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.FRENCH) + " " + d.frShort()
 }
 

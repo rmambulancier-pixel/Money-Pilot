@@ -66,15 +66,16 @@ object FinanceEngine {
 
     /** Solde d'un portefeuille = solde initial + somme de toutes ses lignes (virements compris). */
     fun walletBalance(wallet: WalletEntity, txs: List<TransactionEntity>): Long =
-        wallet.initialBalanceCents + txs.filter { it.isActive() && it.walletId == wallet.id }.sumOf { it.amountCents }
+        (wallet.initialBalanceCents + txs.filter { it.isActive() && it.walletId == wallet.id }.sumOf { it.amountCents })
+            .let { if (wallet.type in NonNegative.TYPES) it.coerceAtLeast(0) else it }
 
     fun balances(wallets: List<WalletEntity>, txs: List<TransactionEntity>): Map<Long, Long> {
         val sums = txs.filter { it.isActive() }.groupBy { it.walletId }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
-        // Un placement ne vaut jamais moins que zéro : un solde négatif veut dire qu'on a retiré des gains
-        // (ou que la valeur n'a pas été mise à jour), pas une dette.
+        // Épargne, placements, espèces ne passent jamais sous zéro : un solde reconstitué négatif veut dire que la banque
+        // n'a pas transmis des intérêts ou des gains (corrigé au rangement, voir NonNegative), pas une dette.
         return wallets.associate { w ->
             val b = w.initialBalanceCents + (sums[w.id] ?: 0L)
-            w.id to if (w.type == WalletType.PLACEMENT) b.coerceAtLeast(0) else b
+            w.id to if (w.type in NonNegative.TYPES) b.coerceAtLeast(0) else b
         }
     }
 
