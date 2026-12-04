@@ -1,6 +1,5 @@
 package app.moneypilot.ui.screens
 
-import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,7 +46,7 @@ fun SubscriptionsScreen(vm: MainViewModel) {
     var cancel by remember { mutableStateOf<Subscriptions.Sub?>(null) }
 
     Scaffold(topBar = { BackTopBar("Abonnements", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.padding(16.dp)) {
@@ -109,7 +107,7 @@ fun PeopleScreen(vm: MainViewModel) {
     var open by remember { mutableStateOf<String?>(null) }
 
     Scaffold(topBar = { BackTopBar("Proches", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 Text("Ce que tu as versé à chacun et reçu de lui sur 12 mois, d'après les virements de tes comptes. " +
                     "Le compte joint n'est pas compté : ce qui y entre est dans « Qui alimente » (Stats).",

@@ -48,7 +48,8 @@ class SmartFeaturesV6Test {
         fun at(d: LocalDate) = d.atTime(12, 0).toInstant(zone).toEpochMilli()
         val live = listOf(
             LiveOpEntity(1, at(today), -1250, "Carrefour", "", true),
-            LiveOpEntity(2, at(today), -1250, "Carrefour", "", true),          // deuxième achat identique
+            // Deuxième achat identique, une demi-heure plus tard. Dans le quart d'heure, ce serait la même notification reçue deux fois.
+            LiveOpEntity(2, at(today) + 30 * 60_000, -1250, "Carrefour", "", true),
             LiveOpEntity(3, at(today.minusDays(2)), -3000, "Essence", "", true),
             LiveOpEntity(4, at(today), 0, "", "texte", false),
         )

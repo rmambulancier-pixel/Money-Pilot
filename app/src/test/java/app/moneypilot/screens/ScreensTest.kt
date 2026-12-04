@@ -99,6 +99,8 @@ class ScreensTest {
     @Test fun cycle() = run("cycle") { vm, s -> PayCycleScreen(vm, s) }
     /** Cas chargé : paie en retard, budgets dépassés, sauvegarde absente, opérations à classer, paiements pas encore passés. */
     @Test fun accueilCharge() = run("accueil-charge", heavy = true) { vm, s -> HomeScreen(vm, s.lastBackupAt, true, s) {} }
+    @Test fun budgetsCharge() = run("budgets-charge", heavy = true) { vm, _ -> BudgetsScreen(vm) }
+    @Test fun operationsCharge() = run("operations-charge", heavy = true) { vm, _ -> OperationsScreen(vm) }
     @Test fun alertes() = run("alertes") { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
     @Test fun echeances() = run("echeances") { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
@@ -156,6 +158,15 @@ class ScreensTest {
             }
             add(today.minusDays(2), -120_00, "Transport", "GARAGE DU CENTRE")
             add(today.minusDays(3), -80_00, "Divers", "CADEAU ANNIVERSAIRE")
+            // v0.12.1 : remboursement à rattacher, petits virements d'arrondi vers l'épargne.
+            add(today, 120_00, "Remboursements", "REMBOURSEMENT GARAGE M DUPONT")
+            listOf(42L, 160L, 68L, 40L, 102L).forEachIndexed { i, cents ->
+                val g = "arrondi$i"
+                txs += TransactionEntity(walletId = courant, amountCents = -cents, kind = TxKind.TRANSFER, categoryId = null, label = "To Livret A",
+                    dateEpochDay = today.minusDays(1).toEpochDay(), transferGroupId = g)
+                txs += TransactionEntity(walletId = epargne, amountCents = cents, kind = TxKind.TRANSFER, categoryId = null, label = "To Livret A",
+                    dateEpochDay = today.minusDays(1).toEpochDay(), transferGroupId = g)
+            }
         }
         db.transactions().insertAll(txs)
         db.budgets().upsert(BudgetEntity(categoryId = c["Alimentation"]!!, monthlyLimitCents = 520_00))

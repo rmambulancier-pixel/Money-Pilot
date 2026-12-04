@@ -38,6 +38,8 @@ object SafeToSpend {
         val daysLeft: Int,
         val billsCents: Long,
         val next: PayCycle.NextPay?,
+        /** Complément de salaire attendu dans la période et compté (date estimée, montant). */
+        val expected: Pair<LocalDate, Long>? = null,
     )
 
     fun compute(
@@ -47,17 +49,21 @@ object SafeToSpend {
         liveCents: Long = 0,
         /** Opérations en attente chez la banque (négatives), déjà retirées du solde affiché par la banque. */
         pendingCents: Long = 0,
+        cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
     ): Result {
         val next = PayCycle.nextPay(cfg, today)
         val late = next?.late == true
+        // Avance sur salaire habituelle pas encore reçue : elle fait partie des revenus de la période.
+        val expected = Salary.expectedExtra(cfg.extra, cfg.employerKeys, period, txs, cats, today)
         val daysLeft = (ChronoUnit.DAYS.between(today, period.end) + 1).toInt().coerceAtLeast(1)
         // Fin de l'horizon : la veille de la paie ; paie en retard, on suppose qu'elle arrive sous 3 jours.
         val horizon = if (late) today.plusDays(3) else period.end
         val bills = FinanceEngine.upcoming(rules, txs, today, limit = 100, hideMissed = true)
             .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(horizon) }
             .sumOf { it.rule.amountCents }
-        val budget = FinanceEngine.forecast(txs, rules, period, today).projectedCents + liveCents + pendingCents
-        val cash = FinanceEngine.availableBalance(wallets, txs) + liveCents - bills
+        val budget = FinanceEngine.forecast(txs, rules, period, today).projectedCents + liveCents + pendingCents + (expected?.second ?: 0L)
+        val cash = FinanceEngine.availableBalance(wallets, txs) + liveCents - bills +
+            (expected?.takeIf { !it.first.isAfter(horizon) }?.second ?: 0L)
         val total = minOf(budget, cash)
         val mode = when {
             total > 0 && (late || daysLeft <= 3) -> Mode.UNTIL_PAY
@@ -71,6 +77,6 @@ object SafeToSpend {
             Mode.RESERVE -> cash
             Mode.NOTHING -> 0
         }
-        return Result(mode, shown, total, budget, cash, daysLeft, bills, next)
+        return Result(mode, shown, total, budget, cash, daysLeft, bills, next, expected)
     }
 }

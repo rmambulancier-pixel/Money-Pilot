@@ -241,3 +241,32 @@ fun rememberPeriod(vm: app.moneypilot.ui.MainViewModel, month: YearMonth): app.m
  * de la liste, sans le fond de la fenêtre (texte clair sur fond blanc sinon).
  */
 fun Modifier.screenBg(): Modifier = composed { background(MaterialTheme.colorScheme.background) }
+
+/**
+ * Liste d'écran : chaque élément porte le fond de l'écran. La capture d'écran longue d'Android assemble les éléments
+ * de la liste sans le fond de la liste elle-même ; sans cela, en thème sombre, le texte clair sortait sur du blanc.
+ */
+@Composable
+fun MpLazyColumn(
+    modifier: Modifier = Modifier,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val bg = MaterialTheme.colorScheme.background
+    androidx.compose.foundation.lazy.LazyColumn(modifier.background(bg), state = state, contentPadding = contentPadding) { BgScope(this, bg).content() }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private class BgScope(private val inner: androidx.compose.foundation.lazy.LazyListScope, private val bg: Color) :
+    androidx.compose.foundation.lazy.LazyListScope by inner {
+    override fun item(key: Any?, contentType: Any?, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) =
+        bg.let { c -> inner.item(key, contentType) { val scope = this; androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(c)) { scope.content() } } }
+
+    override fun items(count: Int, key: ((index: Int) -> Any)?, contentType: (index: Int) -> Any?,
+                       itemContent: @Composable androidx.compose.foundation.lazy.LazyItemScope.(index: Int) -> Unit) =
+        bg.let { c -> inner.items(count, key, contentType) { i -> val scope = this; androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(c)) { scope.itemContent(i) } } }
+
+    override fun stickyHeader(key: Any?, contentType: Any?, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) =
+        bg.let { c -> inner.stickyHeader(key, contentType) { val scope = this; androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(c)) { scope.content() } } }
+}

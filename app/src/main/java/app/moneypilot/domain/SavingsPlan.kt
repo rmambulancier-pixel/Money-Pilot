@@ -191,7 +191,32 @@ object SavingsPlan {
                     "le simulateur de la CAF donne la réponse en quelques minutes, et la demande se refait chaque trimestre.",
                 0, Action.LINK, "https://www.caf.fr/allocataires/mes-services-en-ligne/estimer-vos-droits")
         }
-        ideas += Idea(Section.EARN, "Revendre ce qui dort",
+        // Ventes en ligne (Vinted, Leboncoin…) : ce qui rentre vraiment, et le seuil où la plateforme prévient le fisc.
+        val salesIds = cats.filter { Text.fold(it.name) == "VENTES" }.map { it.id }.toSet()
+        val sales = active.filter { it.kind == TxKind.INCOME && it.categoryId in salesIds && it.amountCents > 0 }
+        val recentSales = sales.filter { it.dateEpochDay >= from90 }
+        if (recentSales.size >= 3) {
+            val year = sales.filter { day(it).year == today.year }
+            val n = year.size
+            val total = year.sumOf { it.amountCents }
+            val best = sales.filter { YearMonth.from(day(it)) > YearMonth.from(today).minusMonths(6) }.groupBy { YearMonth.from(day(it)) }
+                .maxByOrNull { (_, l) -> l.sumOf { it.amountCents } }
+            val perMonth = recentSales.sumOf { it.amountCents } / 3
+            val dac7 = when {
+                n >= 30 || total > 2000_00 -> " Seuil de déclaration atteint pour ${today.year} (30 ventes ou 2 000 € sur une plateforme) : elle transmet tes ventes " +
+                    "au fisc et te demande un court formulaire. Ce n'est pas un impôt : revendre ses affaires personnelles n'est en général pas imposable ; " +
+                    "acheter ou fabriquer pour revendre est une activité à déclarer."
+                n >= 20 -> " Au plus ${30 - n} vente${if (30 - n > 1) "s" else ""} avant que la plateforme transmette tes ventes ${today.year} au fisc " +
+                    "(seuil de 30 ventes ou 2 000 €) : ce n'est pas un impôt en soi."
+                else -> ""
+            }
+            ideas += Idea(Section.EARN, "Tes ventes en ligne",
+                "${recentSales.size} virements de ventes en 3 mois, ${Money.format(recentSales.sumOf { it.amountCents })}" +
+                    (best?.let { (m, l) -> ". Meilleur mois : ${Insights.monthName(m)} (${l.size}, ${Money.format(l.sumOf { it.amountCents })})" } ?: "") +
+                    (if (n > recentSales.size) ". Depuis le 1er janvier : $n, ${Money.format(total)}" else "") +
+                    ". Un virement peut regrouper plusieurs ventes." + dac7,
+                perMonth)
+        } else ideas += Idea(Section.EARN, "Revendre ce qui dort",
             "Vêtements, électronique, meubles, équipements de loisirs : les plateformes de seconde main transforment un placard en rentrée d'argent. " +
                 "Indique la vente comme revenu « Ventes » pour la suivre ici.", 0)
         ideas += Idea(Section.EARN, "Cashback et points",

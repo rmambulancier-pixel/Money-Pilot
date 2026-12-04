@@ -1,5 +1,6 @@
 package app.moneypilot.diag
 
+import app.moneypilot.domain.Money
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
@@ -58,8 +59,12 @@ object Report {
             }
             if (snap.links.isEmpty()) sb.append("Aucun accès bancaire.\n")
             if (includeUnparsedNotifications) {
-                sb.append("\n== Notifications Revolut non comprises (texte brut, ajouté à ta demande) ==\n")
-                live.filter { !it.parsed }.take(30).forEach { sb.append("- ${it.raw}\n") }
+                sb.append("\n== Notifications Revolut des 15 derniers jours (texte brut, ajouté à ta demande) ==\n")
+                val since = System.currentTimeMillis() - 15 * 86_400_000L
+                live.filter { it.postedAt >= since }.sortedBy { it.postedAt }.take(60).forEach {
+                    val how = if (it.parsed) "lu : ${Money.format(it.amountCents, signed = true)} « ${it.label} »" else "non compris"
+                    sb.append("- [$how] ${it.raw}\n")
+                }
             }
         }
         sb.append("\n== Durées et erreurs récentes ==\n")

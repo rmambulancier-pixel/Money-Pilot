@@ -176,11 +176,11 @@ class QuestionEngine(
     }
 
     private fun safePerDay(): Answer {
-        val s = SafeToSpend.compute(wallets, txs, rules, period, today, cycle)
+        val s = SafeToSpend.compute(wallets, txs, rules, period, today, cycle, cats = categories)
         return when (s.mode) {
             SafeToSpend.Mode.PER_DAY -> Answer("Tu peux dépenser environ ${Money.format(s.shownCents)} par jour pendant les ${s.daysLeft} jours restants " +
                 "(${Money.format(s.totalCents)} au total, échéances déduites).", true)
-            SafeToSpend.Mode.UNTIL_PAY -> Answer(if (s.next?.late == true) "Ta paie n'est pas encore arrivée. D'ici là, ${Money.format(s.totalCents)} restent sûrs à dépenser, échéances déduites."
+            SafeToSpend.Mode.UNTIL_PAY -> Answer(if (s.next?.late == true) "Ta paie n'est pas encore arrivée (attendue ${PayCycle.payWindow(s.next)}). D'ici là, ${Money.format(s.totalCents)} restent sûrs à dépenser, échéances déduites."
                 else "La paie arrive bientôt : ${Money.format(s.totalCents)} restent sûrs à dépenser d'ici là, échéances déduites.", true)
             SafeToSpend.Mode.RESERVE -> Answer("Les revenus de la période sont dépensés. Tes comptes gardent ${Money.format(s.cashCents)} une fois les échéances payées : " +
                 "c'est ta réserve des mois précédents.", true)

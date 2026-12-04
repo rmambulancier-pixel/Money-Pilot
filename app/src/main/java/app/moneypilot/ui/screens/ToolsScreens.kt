@@ -81,7 +81,8 @@ fun ReportScreen(vm: MainViewModel) {
             OutlinedTextField(note, { note = it.take(1000) }, label = { Text("Ce qui se passe (facultatif)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(withNotifs, { withNotifs = it })
-                Text("Joindre les notifications Revolut non comprises (elles contiennent commerçants et montants)", style = MaterialTheme.typography.bodySmall)
+                Text("Joindre le texte des notifications Revolut des 15 derniers jours, pour corriger leur lecture (commerçants et montants inclus)",
+                    style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = { share() }, modifier = Modifier.fillMaxWidth()) { Text("Créer et partager le fichier") }
             Text("Contenu", style = MaterialTheme.typography.titleSmall)

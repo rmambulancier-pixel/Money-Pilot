@@ -43,8 +43,11 @@ class Repository(private val db: AppDatabase) {
     /** Enregistre une notification Revolut lue sur le téléphone (ignorée si la même vient d'arriver : mise à jour de notification). */
     suspend fun recordLiveOp(raw: String, parsed: app.moneypilot.domain.LiveOps.Parsed?, now: Long = System.currentTimeMillis()): Boolean {
         val text = raw.take(200)
-        val recent = db.liveOps().since(now - 3 * 60_000L)
-        if (recent.any { it.raw == text }) return false
+        val recent = db.liveOps().since(now - 10 * 60_000L)
+        if (recent.any { it.raw == text && now - it.postedAt < 3 * 60_000L }) return false
+        // Même paiement notifié une deuxième fois (mise à jour de la notification, rappel) : déjà enregistré.
+        if (parsed != null && recent.any { it.parsed && it.amountCents == parsed.amountCents &&
+                Text.fold(app.moneypilot.domain.LiveOps.splitAccount(it.label).second) == Text.fold(parsed.label) }) return false
         db.liveOps().deleteBefore(now - 30L * 86_400_000)
         val label = parsed?.let { (it.account?.let { a -> a.replaceFirstChar { c -> c.uppercase() } + " · " } ?: "") + it.label } ?: ""
         db.liveOps().insert(app.moneypilot.data.db.LiveOpEntity(postedAt = now, amountCents = parsed?.amountCents ?: 0, label = label, raw = text, parsed = parsed != null))
@@ -52,7 +55,9 @@ class Repository(private val db: AppDatabase) {
     }
 
     /** Relit les notifications déjà enregistrées avec l'analyse à jour (corrige les erreurs des versions précédentes). */
-    suspend fun dataSignature(): String = db.transactions().signature() + ":" + db.categories().getAll().size + ":" + db.rules().getAll().size
+    /** Empreinte des données (et de la version : une mise à jour relance le rangement une fois, avec ses nouvelles règles). */
+    suspend fun dataSignature(): String = "v${app.moneypilot.BuildConfig.VERSION_CODE}:" + db.transactions().signature() + ":" +
+        db.categories().getAll().size + ":" + db.rules().getAll().size
 
     suspend fun reparseLiveOps(): Int {
         var n = 0
@@ -600,13 +605,18 @@ class Repository(private val db: AppDatabase) {
      * Remboursement lié : la rentrée vient en déduction de la dépense d'origine (même catégorie), au lieu de gonfler
      * les revenus. Elle devient une « dépense » positive : les totaux de la catégorie sont nets.
      */
-    suspend fun markAsRefund(refundId: Long, expenseId: Long) = db.withTransaction {
+    suspend fun markAsRefund(refundId: Long, expenseId: Long) = markAsRefund(refundId, listOf(expenseId))
+
+    /** Un remboursement peut couvrir plusieurs dépenses du même jour (deux péages remboursés ensemble). */
+    suspend fun markAsRefund(refundId: Long, expenseIds: List<Long>) = db.withTransaction {
         val r = db.transactions().getById(refundId) ?: return@withTransaction
-        val e = db.transactions().getById(expenseId) ?: return@withTransaction
-        require(r.amountCents > 0 && e.amountCents < 0)
-        val d = LocalDate.ofEpochDay(e.dateEpochDay)
-        val note = listOf(r.note, "Remboursement de « ${e.label.take(40)} » du ${d.dayOfMonth}/${d.monthValue}").filter { it.isNotBlank() }.joinToString(" · ")
-        db.transactions().update(r.copy(kind = TxKind.EXPENSE, categoryId = e.categoryId, note = note, updatedAt = System.currentTimeMillis()))
+        val es = expenseIds.mapNotNull { db.transactions().getById(it) }
+        if (es.isEmpty()) return@withTransaction
+        require(r.amountCents > 0 && es.all { it.amountCents < 0 })
+        val d = LocalDate.ofEpochDay(es.first().dateEpochDay)
+        val what = es.joinToString(", ") { "« ${Text.prettyLabel(it.label).take(30)} »" }
+        val note = listOf(r.note, "Remboursement de $what du ${d.dayOfMonth}/${d.monthValue}").filter { it.isNotBlank() }.joinToString(" · ")
+        db.transactions().update(r.copy(kind = TxKind.EXPENSE, categoryId = es.first().categoryId, note = note, updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun restoreFromTrash(tx: TransactionEntity) = db.withTransaction {
@@ -653,6 +663,23 @@ class Repository(private val db: AppDatabase) {
         require(r.kind != TxKind.TRANSFER)
         require(r.amountCents > 0)
         if (r.id == 0L) db.rules().insert(r) else db.rules().update(r)
+    }
+
+    /**
+     * Versements de l'employeur arrivés sans catégorie (libellé différent : « Novembre 2026 », « Avance ») :
+     * classés en Salaire dès 100 €, en dessous ce sont des frais remboursés (carburant, péage), laissés tels quels.
+     */
+    suspend fun classifyEmployerPayments(): Int {
+        val cats = db.categories().getAll()
+        val salary = cats.firstOrNull { Text.fold(it.name) == "SALAIRE" } ?: return 0
+        val txs = db.transactions().getAll()
+        val keys = app.moneypilot.domain.Salary.employerKeys(txs, cats)
+        if (keys.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val todo = txs.filter { it.deletedAt == null && it.kind == TxKind.INCOME && it.categoryId == null &&
+            it.amountCents >= app.moneypilot.domain.Salary.MIN_CENTS && Text.merchantKey(it.label) in keys }
+        todo.forEach { db.transactions().update(it.copy(categoryId = salary.id, updatedAt = now)) }
+        return todo.size
     }
 
     /** Libellés d'échéances illisibles (référence de facture, codes) remplacés par une version courte qui désigne le même marchand. */

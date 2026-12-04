@@ -1,6 +1,5 @@
 package app.moneypilot.ui.screens
 
-import app.moneypilot.ui.components.screenBg
 import androidx.compose.material.icons.filled.Warning
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -97,7 +95,7 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun MoreScreen(vm: MainViewModel) {
-    LazyColumn(Modifier.fillMaxSize().screenBg(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item { MoreGroup("Comprendre", listOf(
             MoreEntry("Alertes", "Budgets, découvert, prélèvements, hausses de prix", Icons.Filled.Warning) { vm.push(Route.Alerts) },
             MoreEntry("Économies", "Dépenser moins, mettre de côté, gagner plus", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Savings) },
@@ -166,7 +164,7 @@ fun WalletsScreen(vm: MainViewModel) {
         topBar = { BackTopBar("Portefeuilles", vm::pop) },
         floatingActionButton = { FloatingActionButton(onClick = { vm.push(Route.WalletEditor()) }) { Icon(Icons.Filled.Add, "Nouveau portefeuille") } },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 FilledTonalButton(onClick = { vm.push(Route.TransferEditor()) }, Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("Faire un virement entre portefeuilles")
@@ -253,7 +251,7 @@ fun CategoriesScreen(vm: MainViewModel) {
         topBar = { BackTopBar("Catégories", vm::pop) },
         floatingActionButton = { FloatingActionButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, "Nouvelle catégorie") } },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item { SectionTitle("Dépenses") }
             items(cats.filter { it.kind == CategoryKind.EXPENSE }, key = { it.id }) { c -> CatRow(c) { editing = c } }
             item { SectionTitle("Revenus") }
@@ -353,7 +351,7 @@ fun TrashScreen(vm: MainViewModel) {
             if (shown.isNotEmpty()) TextButton(onClick = { emptyAll = true }) { Text("Vider") }
         }
     }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             if (shown.isEmpty()) item { Text("La corbeille est vide.", Modifier.padding(16.dp)) }
             items(shown, key = { it.id }) { t ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -1,6 +1,5 @@
 package app.moneypilot.ui.screens
 
-import app.moneypilot.ui.components.screenBg
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -129,10 +128,10 @@ fun ForecastChart(forecasts: List<Projection.WalletForecast>, modifier: Modifier
 fun ForecastScreen(vm: MainViewModel) {
     val forecasts = rememberForecasts(vm)
     Scaffold(topBar = { BackTopBar("Solde prévu à 60 jours", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             if (forecasts.isEmpty()) {
                 item { Text("Il faut au moins un compte courant avec des opérations.", Modifier.padding(16.dp)) }
-                return@LazyColumn
+                return@MpLazyColumn
             }
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,7 +217,7 @@ fun LiveOpsScreen(vm: MainViewModel) {
     LaunchedEffect(lifecycle) { lifecycle.lifecycle.currentStateFlow.collect { if (it == androidx.lifecycle.Lifecycle.State.RESUMED) tick++ } }
 
     Scaffold(topBar = { BackTopBar("Paiements en direct", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(if (enabled) "Activé : chaque paiement notifié par Revolut est pris en compte tout de suite."

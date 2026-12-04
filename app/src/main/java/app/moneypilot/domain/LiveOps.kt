@@ -34,6 +34,11 @@ object LiveOps {
     )
     private val IGNORE = listOf("REFUSE", "DECLINED", "ECHOUE", "FAILED", "REJETE", "A CONFIRMER", "CONFIRMEZ", "VERIFIEZ UN PAIEMENT", "APPUYEZ ICI POUR LE VERIFIER", "VERIFY A PAYMENT", "VERIFY THIS PAYMENT", "PLEASE CONFIRM", "CONFIRM YOUR",
         "AUTORISER", "AUTHORISE", "AUTHORIZE", "3D SECURE",
+        // Demandes d'argent (pas un paiement tant qu'elles ne sont pas acceptées), paiements seulement programmés,
+        // forfaits de données proposés : un montant y figure, mais rien n'a bougé.
+        "A DEMANDE", "VOUS DEMANDE", "DEMANDE DE PAIEMENT", "DEMANDE D ARGENT", "REQUESTED", "REQUESTS", "PAYMENT REQUEST", "SENT YOU A REQUEST",
+        "EST PROGRAMME", "PROGRAMME POUR", "SERA PRELEVE", "SERA DEBITE", "SERONT PRELEVES", "SCHEDULED", "WILL BE CHARGED", "UPCOMING PAYMENT",
+        "A COURT DE", "DONNEES MOBILES", "FORFAIT DE DONNEES", "ESIM", "RUNNING LOW ON DATA",
         "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE",
         // Alertes de solde et règles d'arrondi : un montant y figure, mais ce n'est pas un mouvement.
         "SOLDE INFERIEUR", "SOLDE BAS", "SOLDE EST", "VOTRE SOLDE", "NOUVEAU SOLDE", "LOW BALANCE", "BALANCE IS", "BALANCE BELOW", "YOUR BALANCE",
@@ -59,8 +64,19 @@ object LiveOps {
     private val MARKETING = listOf("REVPOINTS", "GAGNEZ", "JUSQU A", "INVITEZ", "PROFITEZ", "OFFRE", "BLACK FRIDAY", "VOIR CG", "CONDITIONS GENERALES",
         "PRICE IS", "PRICE CHANGED", "COURS", "ATTEINT", "BOOSTEZ", "CARTE CADEAU", "RECHARGEZ", "SECURITE", "PAS OUVERTE")
 
+    /** Titres qui ne sont pas un commerçant. */
+    private val GENERIC_TITLES = listOf("REVOLUT", "PAIEMENT", "PAYMENT", "ACHAT", "PURCHASE", "TRANSACTION", "CARTE", "CARD", "VIREMENT", "TRANSFER",
+        "COMPTE JOINT", "JOINT ACCOUNT", "COMPTE COMMUN", "COMPTE PERSONNEL", "COMPTE PRINCIPAL", "MAIN ACCOUNT", "PERSONAL ACCOUNT", "NOTIFICATION")
+
+    /** Fin de libellé qui n'est plus le commerçant : « McDonald's Vous avez dépensé… » → « McDonald's ». */
+    private val TAIL = Regex("""\s+(vous\s|votre\s|solde\b|a\s+d[ée]pens|a\s+pay|a\s+demand|a\s+envoy|est\s|sont\s|appuyez|touchez|paiement\s+de\b|payment\b|you\s|your\s|balance\b|spent\b).*$""", RegexOption.IGNORE_CASE)
+    fun trimTail(label: String): String = label.replace(TAIL, "").trim().ifEmpty { label }
+
     /** Analyse le texte d'une notification Revolut. Null si ce n'est pas un mouvement d'argent exploitable. */
-    fun parse(title: String?, text: String?): Parsed? {
+    fun parse(title0: String?, text0: String?): Parsed? {
+        // Relecture d'une notification enregistrée : « titre · texte » en une seule chaîne.
+        val (title, text) = if (text0 == null && title0 != null && title0.contains(" · ")) title0.substringBefore(" · ") to title0.substringAfter(" · ")
+            else title0 to text0
         val raw = listOfNotNull(title, text).joinToString(" · ").replace(Regex("\\s+"), " ").trim()
         if (raw.isEmpty()) return null
         val f = " ${Text.fold(raw)} "
@@ -75,7 +91,7 @@ object LiveOps {
         val income = positiveSign || (!negativeSign && INCOME.any { f.contains(" $it") })
         val accountInRaw = ACCOUNT_PREFIX.find(raw)?.groupValues?.get(1)?.lowercase()
         val (acc, label) = splitAccount(merchant(title, text, m.value, if (income) SENDER_MARKERS else MERCHANT_MARKERS))
-        return Parsed(if (income) cents else -cents, label, acc ?: accountInRaw)
+        return Parsed(if (income) cents else -cents, trimTail(label), acc ?: accountInRaw)
     }
 
     private fun amountToCents(s: String): Long? {
@@ -103,8 +119,11 @@ object LiveOps {
             }
         }
         val t = title?.let { clean(it.replace(amountText, " ")) }
-        if (!t.isNullOrBlank() && t.any { it.isLetter() } && !Text.fold(t).startsWith("REVOLUT")) return t
-        return "Paiement Revolut"
+        if (!t.isNullOrBlank() && t.any { it.isLetter() } && GENERIC_TITLES.none { g -> Text.fold(t) == g || Text.fold(t).startsWith("$g ") && Text.fold(t).length <= g.length + 12 }) return t
+        // Titre générique (« Compte joint ») : le commerçant est peut-être au début du texte.
+        val head = text?.let { clean(trimTail(it.replace(amountText, " ").split('·', '\n', ':').first())) }
+        if (!head.isNullOrBlank() && head.any { it.isLetter() } && head.length >= 2) return listOfNotNull(title?.let { clean(it) }, head).joinToString(" · ")
+        return title?.let { clean(it) }?.takeIf { it.isNotBlank() } ?: "Paiement Revolut"
     }
 
     /** Date locale d'un horodatage. */
@@ -120,22 +139,31 @@ object LiveOps {
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<LiveOpEntity> {
         val from = today.minusDays(10)
-        val candidates = live.filter { it.parsed && it.amountCents != 0L }.filter { !day(it.postedAt, zone).isBefore(from) }
+        val sorted = live.filter { it.parsed && it.amountCents != 0L }.filter { !day(it.postedAt, zone).isBefore(from) }.sortedBy { it.postedAt }
+        // Une même opération notifiée deux fois (mise à jour, compte joint, rappel) : on n'en garde qu'une.
+        val candidates = ArrayList<LiveOpEntity>()
+        for (op in sorted) {
+            val dup = candidates.any { c -> c.amountCents == op.amountCents && op.postedAt - c.postedAt < 15 * 60_000L &&
+                Text.fold(splitAccount(c.label).second) == Text.fold(splitAccount(op.label).second) }
+            if (!dup) candidates += op
+        }
         if (candidates.isEmpty()) return emptyList()
         data class Seen(val amount: Long, val date: LocalDate, val label: String)
         val pool = (txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER && it.dateEpochDay >= from.minusDays(3).toEpochDay() }
             .map { Seen(it.amountCents, LocalDate.ofEpochDay(it.dateEpochDay), it.label) } +
             bankPending.map { Seen(it.amountCents, it.date, it.label) }).toMutableList()
         fun words(s: String) = Text.fold(s).split(' ').filter { it.length >= 4 && it.none(Char::isDigit) }.toSet()
-        return candidates.sortedBy { it.postedAt }.filter { op ->
+        return candidates.filter { op ->
             val d = day(op.postedAt, zone)
-            var i = pool.indexOfFirst { it.amount == op.amountCents && !it.date.isBefore(d.minusDays(3)) && !it.date.isAfter(d.plusDays(5)) }
-            if (i < 0) {
-                val w = words(splitAccount(op.label).second)
-                if (w.isNotEmpty()) i = pool.indexOfFirst { p ->
-                    (p.amount < 0) == (op.amountCents < 0) && !p.date.isBefore(d.minusDays(1)) && !p.date.isAfter(d.plusDays(3)) && words(p.label).any { it in w }
-                }
-            }
+            val w = words(splitAccount(op.label).second)
+            fun dist(p: Seen) = kotlin.math.abs(p.date.toEpochDay() - d.toEpochDay())
+            // 1. même montant : le plus proche en date, le même commerçant d'abord ;
+            // 2. sinon même commerçant dans les 3 jours, montant libre (station-service : 150 € bloqués, plein réel débité).
+            val exact = pool.withIndex().filter { (_, p) -> p.amount == op.amountCents && !p.date.isBefore(d.minusDays(3)) && !p.date.isAfter(d.plusDays(5)) }
+                .minWithOrNull(compareBy({ if (words(it.value.label).any { x -> x in w }) 0 else 1 }, { dist(it.value) }))
+            val i = exact?.index ?: if (w.isEmpty()) -1 else pool.withIndex().filter { (_, p) ->
+                (p.amount < 0) == (op.amountCents < 0) && !p.date.isBefore(d.minusDays(1)) && !p.date.isAfter(d.plusDays(3)) && words(p.label).any { it in w }
+            }.minByOrNull { dist(it.value) }?.index ?: -1
             if (i >= 0) { pool.removeAt(i); false } else true
         }
     }

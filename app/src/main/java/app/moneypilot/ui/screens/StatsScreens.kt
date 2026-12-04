@@ -1,6 +1,5 @@
 package app.moneypilot.ui.screens
 
-import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -120,7 +118,7 @@ fun StatsScreen(vm: MainViewModel) {
     }
     val prevLabel = when (type) { PeriodType.WEEK -> "la semaine d'avant"; PeriodType.MONTH -> "le mois d'avant"; PeriodType.YEAR -> "l'année d'avant" }
 
-    LazyColumn(Modifier.fillMaxSize().screenBg()) {
+    app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize()) {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 PeriodType.entries.forEachIndexed { i, t ->
@@ -355,7 +353,7 @@ fun GoalsScreen(vm: MainViewModel) {
         topBar = { BackTopBar("Objectifs d'épargne", vm::pop) },
         floatingActionButton = { FloatingActionButton(onClick = { vm.push(Route.GoalEditor()) }) { Icon(Icons.Filled.Add, "Nouvel objectif") } },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             if (goals.isEmpty()) item {
                 Text("Aucun objectif. Un objectif peut suivre le solde d'un livret, ou les sommes que vous y mettez à la main.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

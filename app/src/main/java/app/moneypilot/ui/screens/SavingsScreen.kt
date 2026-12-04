@@ -1,6 +1,5 @@
 package app.moneypilot.ui.screens
 
-import app.moneypilot.ui.components.screenBg
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +76,7 @@ fun SavingsPlanScreen(vm: MainViewModel) {
         }
     }
     Scaffold(topBar = { BackTopBar("Économies", vm::pop) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 val dark = isDarkUi()
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))

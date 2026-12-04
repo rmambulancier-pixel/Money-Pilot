@@ -69,7 +69,7 @@ class BalanceWidget : AppWidgetProvider() {
                 val cfg = app.settings.cycleConfig(s.transactions, s.categories)
                 val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
                 val safe = SafeToSpend.compute(s.wallets, s.transactions, s.rules, period, today, cfg,
-                    live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents })
+                    live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, s.categories)
                 val available = FinanceEngine.availableBalance(s.wallets, s.transactions)
                 val show = app.settings.widgetShowAmounts
                 fun m(c: Long) = if (show) Money.format(c) else "•••• €"

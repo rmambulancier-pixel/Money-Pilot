@@ -3,7 +3,6 @@ package app.moneypilot.ui.screens
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
-import app.moneypilot.ui.components.screenBg
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -99,12 +97,21 @@ fun BudgetsScreen(vm: MainViewModel) {
         else (java.time.temporal.ChronoUnit.DAYS.between(period.start, today) + 1).toFloat() / period.days
     }
     val statuses = withBudget.map { c -> c to FinanceEngine.BudgetStatus(c.id, limits[c.id] ?: 0L, spent[c.id] ?: 0L) }
+    // Ce qui explique un dépassement : une dépense inhabituelle, ou un plafond sous l'habitude.
+    val notes = remember(txs, limits, period) {
+        withBudget.associate { c ->
+            val typical = app.moneypilot.domain.BudgetInsights.typicalMonthly(txs, c.id, today)
+            c.id to BudgetNote(app.moneypilot.domain.BudgetInsights.unusual(txs, c.id, period), typical,
+                app.moneypilot.domain.BudgetInsights.suggestedLimit(typical, limits[c.id] ?: 0L))
+        }
+    }
+    val adjust: (CategoryEntity, Long) -> Unit = { c, cents -> vm.run("Plafond ${c.name} : ${Money.formatWhole(cents)}") { setBudget(c.id, cents) } }
     val over = statuses.filter { it.second.exceeded }.sortedByDescending { it.second.spentCents - it.second.limitCents }
     val ok = statuses.filter { !it.second.exceeded }.sortedByDescending { it.second.ratio }
     val unbudgetedSpent = withoutBudget.filter { (spent[it.id] ?: 0L) > 0 }.sortedByDescending { spent[it.id] ?: 0L }
     val unbudgetedRest = withoutBudget.filter { (spent[it.id] ?: 0L) <= 0 }
 
-    LazyColumn(Modifier.fillMaxSize().screenBg(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
         if (withBudget.isEmpty()) item {
             app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -120,11 +127,11 @@ fun BudgetsScreen(vm: MainViewModel) {
         }
         if (over.isNotEmpty()) {
             item { SectionTitle("Dépassés") }
-            item { BudgetGroup(over, pace) { editing = it } }
+            item { BudgetGroup(over, pace, notes, adjust) { editing = it } }
         }
         if (ok.isNotEmpty()) {
             item { SectionTitle("Dans les clous") }
-            item { BudgetGroup(ok, pace) { editing = it } }
+            item { BudgetGroup(ok, pace, notes, adjust) { editing = it } }
         }
         item { SectionTitle("Sans budget") }
         item {
@@ -143,7 +150,7 @@ fun BudgetsScreen(vm: MainViewModel) {
                     }
                 }
                 if (unbudgetedRest.isNotEmpty()) TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    Text(if (showAll) "Masquer les catégories sans dépense" else "${unbudgetedRest.size} catégories sans dépense ce mois-ci")
+                    Text(if (showAll) "Masquer les catégories sans dépense" else if (unbudgetedRest.size == 1) "1 catégorie sans dépense sur la période" else "${unbudgetedRest.size} catégories sans dépense sur la période")
                 }
             }
         }
@@ -204,8 +211,12 @@ private fun BudgetSummary(spent: Long, limit: Long, overCount: Int, count: Int, 
     }
 }
 
+/** Lecture d'une ligne de budget : dépenses inhabituelles de la période, coût habituel, plafond conseillé. */
+private class BudgetNote(val unusual: List<app.moneypilot.data.db.TransactionEntity>, val typical: Long?, val suggested: Long?)
+
 @Composable
-private fun BudgetGroup(list: List<Pair<CategoryEntity, FinanceEngine.BudgetStatus>>, pace: Float, onEdit: (CategoryEntity) -> Unit) {
+private fun BudgetGroup(list: List<Pair<CategoryEntity, FinanceEngine.BudgetStatus>>, pace: Float, notes: Map<Long, BudgetNote>,
+                        onAdjust: (CategoryEntity, Long) -> Unit, onEdit: (CategoryEntity) -> Unit) {
     app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
         list.forEachIndexed { i, (c, s) ->
             if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -221,6 +232,25 @@ private fun BudgetGroup(list: List<Pair<CategoryEntity, FinanceEngine.BudgetStat
                     PaceBar(s.ratio, pace)
                     Text(if (s.exceeded) "Dépassé de ${Money.format(-s.remainingCents)}" else "Reste ${Money.format(s.remainingCents)}",
                         style = MaterialTheme.typography.bodySmall, color = if (s.exceeded) expenseColor() else MaterialTheme.colorScheme.onSurfaceVariant)
+                    val n = notes[c.id]
+                    if (n != null && n.unusual.isNotEmpty()) {
+                        val odd = n.unusual.take(2)
+                        val oddSum = -odd.sumOf { it.amountCents }
+                        val many = odd.size > 1
+                        Text(buildString {
+                            append("dont ")
+                            append(odd.joinToString(" et ") { "${app.moneypilot.domain.Text.prettyLabel(it.label)} ${Money.format(-it.amountCents)}" })
+                            append(if (many) ", inhabituels" else ", inhabituel")
+                            if (s.exceeded && s.spentCents - oddSum <= s.limitCents) append(if (many) " : sans eux, dans les clous" else " : sans lui, dans les clous")
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (n?.suggested != null && n.typical != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("D'habitude ${Money.formatWhole(n.typical)} par mois : plafond trop bas", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onAdjust(c, n.suggested) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                            Text("Passer à ${Money.formatWhole(n.suggested)}")
+                        }
+                    }
                 }
             }
         }
@@ -268,7 +298,7 @@ fun ScheduleScreen(vm: MainViewModel) {
             FloatingActionButton(onClick = { vm.push(Route.RuleEditor()) }) { Icon(Icons.Filled.Add, "Nouvelle échéance") }
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             item {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

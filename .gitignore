@@ -8,3 +8,6 @@ keystore.properties
 *.iml
 .DS_Store
 captures/
+
+# Kotlin compiler sessions
+.kotlin/

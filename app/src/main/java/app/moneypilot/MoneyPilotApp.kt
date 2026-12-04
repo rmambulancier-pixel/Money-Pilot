@@ -153,7 +153,7 @@ class AppSettings(context: Context) {
 
     fun cycleConfig(t: List<app.moneypilot.data.db.TransactionEntity>, c: List<app.moneypilot.data.db.CategoryEntity>): app.moneypilot.domain.PayCycle.Config {
         val mode = runCatching { app.moneypilot.domain.PayCycle.Mode.valueOf(payCycleMode) }.getOrDefault(app.moneypilot.domain.PayCycle.Mode.AUTO)
-        return app.moneypilot.domain.PayCycle.Config(mode, payCycleDay, if (mode == app.moneypilot.domain.PayCycle.Mode.AUTO) app.moneypilot.domain.PayCycle.detectPaydays(t, c) else emptyList())
+        return app.moneypilot.domain.PayCycle.config(mode, payCycleDay, t, c)
     }
 
     /** Mois (AAAA-MM) où la proposition du pilote d'épargne a été traitée. */
@@ -164,4 +164,9 @@ class AppSettings(context: Context) {
     var lastBackupAt: Long
         get() = prefs.getLong("last_backup_at", 0L)
         set(v) = prefs.edit().putLong("last_backup_at", v).apply()
+
+    /** Rapprochements de remboursement refusés (« idRevenu:idDépense »), pour ne plus les proposer. */
+    var refundDismissed: Set<String>
+        get() = prefs.getString("refund_dismissed", "")!!.split(',').filter { it.isNotBlank() }.toSet()
+        set(v) = prefs.edit().putString("refund_dismissed", v.toList().takeLast(200).joinToString(",")).apply()
 }

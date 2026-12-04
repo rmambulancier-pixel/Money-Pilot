@@ -6,7 +6,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.SwapHoriz
-import app.moneypilot.ui.components.screenBg
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -111,11 +110,27 @@ fun OperationsScreen(vm: MainViewModel) {
         else FinanceEngine.monthSummary(list, period)
     }
     val byDay = remember(shown) { shown.groupBy { it.dateEpochDay } }
+    // Les petits virements automatiques (arrondis, épargne programmée) peuvent être dix par jour : regroupés en une ligne.
+    val legs = remember(txs) { txs.filter { it.kind == TxKind.TRANSFER && it.transferGroupId != null }.groupBy { it.transferGroupId!! } }
+    val walletType = remember(wallets) { wallets.associate { it.id to it.type } }
+    val blocksByDay = remember(byDay, legs, walletType) { byDay.mapValues { (day, rows) -> dayBlocks(day, rows, legs, walletType) } }
+    var openGroups by remember { mutableStateOf(setOf<String>()) }
     // Sélection multiple : appui long sur une opération.
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var pickCategory by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+
+    val txRow: @Composable (TransactionEntity) -> Unit = { t ->
+        TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs, selected = t.id in selected,
+            onLongClick = { selected = if (t.id in selected) selected - t.id else selected + t.id }) {
+            when {
+                selected.isNotEmpty() -> selected = if (t.id in selected) selected - t.id else selected + t.id
+                t.kind == TxKind.TRANSFER -> vm.push(Route.TransferEditor(t.transferGroupId))
+                else -> vm.push(Route.TxEditor(txId = t.id))
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -137,7 +152,7 @@ fun OperationsScreen(vm: MainViewModel) {
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().screenBg().padding(pad)) {
+        app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 OutlinedTextField(query, { query = it }, placeholder = { Text("Rechercher : marchand, catégorie, montant…") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -163,13 +178,15 @@ fun OperationsScreen(vm: MainViewModel) {
             }
             byDay.forEach { (day, rows) ->
                 item(key = "d$day") { DayHeader(LocalDate.ofEpochDay(day), rows.filter { it.kind == TxKind.EXPENSE }.sumOf { it.amountCents }) }
-                items(rows, key = { it.id }) { t ->
-                    TxRow(t, catName, walletName, singleWallet = walletFilter != null, txs = txs, selected = t.id in selected,
-                        onLongClick = { selected = if (t.id in selected) selected - t.id else selected + t.id }) {
-                        when {
-                            selected.isNotEmpty() -> selected = if (t.id in selected) selected - t.id else selected + t.id
-                            t.kind == TxKind.TRANSFER -> vm.push(Route.TransferEditor(t.transferGroupId))
-                            else -> vm.push(Route.TxEditor(txId = t.id))
+                blocksByDay[day].orEmpty().forEach { b ->
+                    when (b) {
+                        is DayBlock.One -> item(key = b.t.id) { txRow(b.t) }
+                        is DayBlock.Micro -> {
+                            val open = b.key in openGroups
+                            item(key = b.key) {
+                                MicroRow(b, walletName, open) { openGroups = if (open) openGroups - b.key else openGroups + b.key }
+                            }
+                            if (open) b.list.forEach { t -> item(key = t.id) { txRow(t) } }
                         }
                     }
                 }
@@ -216,6 +233,48 @@ fun OperationsScreen(vm: MainViewModel) {
 }
 
 /** En-tête de jour : « Aujourd'hui », « Hier » ou la date, avec le total dépensé ce jour-là. */
+/** Une ligne de la liste du jour : une opération, ou un paquet de petits virements entre les deux mêmes comptes. */
+private sealed interface DayBlock {
+    class One(val t: TransactionEntity) : DayBlock
+    /** [net] : ce qui est entré au total dans le compte [towardId] (l'épargne quand il y en a une). */
+    class Micro(val key: String, val list: List<TransactionEntity>, val towardId: Long, val net: Long) : DayBlock
+}
+
+private const val MICRO_MAX_CENTS = 5_00L
+private const val MICRO_MIN_COUNT = 3
+
+private fun dayBlocks(day: Long, rows: List<TransactionEntity>, legs: Map<String, List<TransactionEntity>>,
+                      walletType: Map<Long, app.moneypilot.domain.WalletType>): List<DayBlock> {
+    fun other(t: TransactionEntity) = t.transferGroupId?.let { g -> legs[g]?.firstOrNull { it.id != t.id }?.walletId }
+    val pairs = rows.filter { it.kind == TxKind.TRANSFER && kotlin.math.abs(it.amountCents) <= MICRO_MAX_CENTS && other(it) != null }
+        .groupBy { setOf(it.walletId, other(it)!!) }.filterValues { it.size >= MICRO_MIN_COUNT }
+    if (pairs.isEmpty()) return rows.map { DayBlock.One(it) }
+    val inPair = pairs.values.flatten().associateBy({ it.id }, { setOf(it.walletId, other(it)!!) })
+    val placed = HashSet<Set<Long>>()
+    return rows.mapNotNull { t ->
+        val k = inPair[t.id] ?: return@mapNotNull DayBlock.One(t)
+        if (!placed.add(k)) return@mapNotNull null
+        val list = pairs.getValue(k)
+        val toward = k.firstOrNull { walletType[it] == app.moneypilot.domain.WalletType.EPARGNE } ?: k.last()
+        DayBlock.Micro("m$day:${k.sorted().joinToString("-")}", list, toward, list.sumOf { if (it.walletId == toward) it.amountCents else -it.amountCents })
+    }
+}
+
+@Composable
+private fun MicroRow(b: DayBlock.Micro, walletName: Map<Long, String>, open: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text("${b.list.size} petits virements", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Text("${walletName[b.towardId] ?: "Épargne"} : ${Money.format(b.net, signed = true)} au total · ${if (open) "masquer" else "voir le détail"}",
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        trailingContent = { Text(Money.format(b.net, signed = true), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) },
+        leadingContent = { app.moneypilot.ui.components.IconBadge(androidx.compose.material.icons.Icons.Rounded.Savings, androidx.compose.ui.graphics.Color(0xFF26A69A), 40.dp) },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
 @Composable
 private fun DayHeader(d: LocalDate, spentCents: Long) {
     val today = LocalDate.now()

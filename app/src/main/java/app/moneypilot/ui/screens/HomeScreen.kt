@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +34,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Explore
@@ -102,7 +102,6 @@ import app.moneypilot.ui.components.SectionTitle
 import app.moneypilot.ui.components.Sparkline
 import app.moneypilot.ui.components.fr
 import app.moneypilot.ui.components.frShort
-import app.moneypilot.ui.components.screenBg
 import app.moneypilot.ui.components.walletColor
 import app.moneypilot.ui.components.walletIcon
 import app.moneypilot.ui.theme.expenseColor
@@ -200,6 +199,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val coach = remember(wallets, cats, txs, budgets) { app.moneypilot.domain.Insights.report(wallets, cats, txs, budgets, today) }
     val merges = remember(wallets, txs, links) { app.moneypilot.domain.WalletMerge.suggestions(wallets, txs, links) }
     val plan = rememberSavingsPlan(vm)
+    var refundDismissed by remember { mutableStateOf(settings.refundDismissed) }
+    val refunds = remember(txs, cats, refundDismissed) { app.moneypilot.domain.BudgetInsights.refunds(txs, cats, today, refundDismissed) }
     var crashed by remember { mutableStateOf(app.moneypilot.diag.Diagnostics.lastCrash(ctx) != null) }
 
     var sheet by remember { mutableStateOf<String?>(null) }
@@ -208,12 +209,11 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
 
     // Les paiements pas encore comptabilisés sont déjà dépensés : on les retire du montant sûr.
     val notYet = waiting.sumOf { it.amountCents } + liveUncovered.sumOf { it.amountCents }
-    val projected = forecast.projectedCents + notYet
-    val safe = remember(wallets, txs, rules, period, cycleCfg, liveUncovered, waiting) {
-        app.moneypilot.domain.SafeToSpend.compute(wallets, txs, rules, period, today, cycleCfg, liveUncovered.sumOf { it.amountCents }, waiting.sumOf { it.amountCents })
+    val safe = remember(wallets, txs, rules, period, cycleCfg, liveUncovered, waiting, cats) {
+        app.moneypilot.domain.SafeToSpend.compute(wallets, txs, rules, period, today, cycleCfg, liveUncovered.sumOf { it.amountCents }, waiting.sumOf { it.amountCents }, cats)
     }
 
-    LazyColumn(Modifier.fillMaxSize().screenBg(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             val last = links.mapNotNull { it.lastSyncMillis }.maxOrNull()
             HomeHeader(today, syncing, if (bankConfigured && links.isNotEmpty()) last else null, bankConfigured && links.isNotEmpty(), onSyncNow) {
@@ -245,7 +245,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
         if (!hasData) item { EmptyHome(bankConfigured, onBank = { vm.push(Route.Bank) }, onImport = { vm.push(Route.Import) }) }
 
         if (hasData) item {
-            HeroCard(period, today, safe, projected, notYet != 0L, available, onClick = { vm.push(Route.Cycle) })
+            HeroCard(period, today, safe, notYet != 0L, available, onClick = { vm.push(Route.Cycle) })
         }
 
         // ---- À voir : une tuile par sujet, un chiffre et deux lignes au plus ----
@@ -292,6 +292,12 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
 
         // ---- À faire : décisions en attente, une ligne chacune ----
         val todo = buildList {
+            if (refunds.isNotEmpty()) {
+                val r = refunds.first()
+                add(TodoData(Icons.Rounded.CurrencyExchange, Color(0xFF2EB872),
+                    if (refunds.size == 1) "Remboursement à rattacher" else "${refunds.size} remboursements à rattacher",
+                    "${Money.format(r.income.amountCents)} reçus pour ${app.moneypilot.domain.Text.prettyLabel(r.expense.label)}") { sheet = "refunds" })
+            }
             merges.forEach { m -> add(TodoData(Icons.Rounded.ContentCopy, Color(0xFFEF5350), "Comptes en double : ${m.remove.name}", "${m.overlap} opérations déjà présentes dans ${m.keep.name}") { mergeAsk = m }) }
             reviews.forEach { r -> add(TodoData(Icons.Rounded.ContentCopy, Color(0xFF8E7CFF), "${r.plan.size} opération(s) à vérifier", r.title.removePrefix("À vérifier : ")) { vm.openReview(r) }) }
             if (missed.isNotEmpty()) add(TodoData(Icons.Rounded.EventBusy, Color(0xFFF59E0B), "${missed.size} échéance${if (missed.size > 1) "s" else ""} non retrouvée${if (missed.size > 1) "s" else ""}",
@@ -371,12 +377,29 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (liveUncovered.isNotEmpty()) {
                 Text("Lus dans les notifications Revolut", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
-                liveUncovered.forEach { op -> SheetOpRow(op.label, java.time.Instant.ofEpochMilli(op.postedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), op.amountCents) }
+                Text("Un appui sur × retire une ligne qui n'est pas un vrai paiement.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                liveUncovered.forEach { op ->
+                    val (account, merchant) = app.moneypilot.domain.LiveOps.splitAccount(op.label)
+                    SheetOpRow(merchant, java.time.Instant.ofEpochMilli(op.postedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), op.amountCents,
+                        account?.replaceFirstChar { it.uppercase() }) { vm.run("Paiement retiré") { deleteLiveOp(op.id) } }
+                }
             }
             if (waiting.isNotEmpty()) {
                 Text("En attente chez la banque", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
                 waiting.sortedByDescending { it.date }.forEach { op -> SheetOpRow(op.label, op.date, op.amountCents) }
             }
+        }
+    }
+    if (sheet == "refunds") ModalBottomSheet(onDismissRequest = { sheet = null }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Remboursements", style = MaterialTheme.typography.titleLarge)
+            Text("Ces rentrées remboursent une dépense. Rattachées, elles viennent en déduction de la dépense : le budget de la catégorie " +
+                "redevient juste, et elles ne gonflent plus tes revenus.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (refunds.isEmpty()) Text("Plus rien à rattacher.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            refunds.forEach { m -> RefundCard(m, cats,
+                onLink = { vm.run("Remboursement rattaché") { markAsRefund(m.income.id, m.expenses.map { it.id }) } },
+                onRefuse = { refundDismissed = refundDismissed + m.key; settings.refundDismissed = refundDismissed }) }
         }
     }
     if (sheet == "pilot" && pilot != null) ModalBottomSheet(onDismissRequest = { sheet = null }) {
@@ -465,7 +488,7 @@ private fun EmptyHome(bank: Boolean, onBank: () -> Unit, onImport: () -> Unit) {
  * ou quand elle est en retard, le total à tenir jusqu'à son arrivée (et pas 1 250 € « par jour »).
  */
 @Composable
-private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.domain.SafeToSpend.Result, projected: Long, withPending: Boolean,
+private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.domain.SafeToSpend.Result, withPending: Boolean,
     available: Long, onClick: () -> Unit) {
     val dark = isDarkUi()
     val brush = Brush.linearGradient(
@@ -486,8 +509,8 @@ private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.d
             Text(Money.format(safe.shownCents), style = MaterialTheme.typography.displaySmall, color = white, fontWeight = FontWeight.Bold)
             Text(when (safe.mode) {
                 SafeToSpend.Mode.PER_DAY -> "pendant ${safe.daysLeft} jours, jusqu'au ${PayCycle.short(period.end)}"
-                SafeToSpend.Mode.UNTIL_PAY -> if (next?.late == true) "Paie attendue le ${PayCycle.short(next.date)}, pas encore arrivée"
-                    else if (next != null) "Paie attendue le ${PayCycle.short(next.date)}" else "Jusqu'au ${PayCycle.short(period.end)}"
+                SafeToSpend.Mode.UNTIL_PAY -> if (next?.late == true) "Paie attendue ${PayCycle.payWindow(next)}, pas encore arrivée"
+                    else if (next != null) "Paie attendue ${PayCycle.payWindow(next)}" else "Jusqu'au ${PayCycle.short(period.end)}"
                 SafeToSpend.Mode.RESERVE -> "Les revenus de la période sont dépensés : ce qui reste vient des mois d'avant, échéances déduites."
                 SafeToSpend.Mode.NOTHING -> "Les échéances à venir dépassent l'argent des comptes."
             }, style = MaterialTheme.typography.bodyMedium, color = soft, modifier = Modifier.padding(end = if (safe.mode == SafeToSpend.Mode.PER_DAY) 0.dp else 92.dp))
@@ -504,7 +527,7 @@ private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.d
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(white.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Reste à vivre", style = MaterialTheme.typography.labelMedium, color = soft)
-                    Text(Money.format(projected), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
+                    Text(Money.format(safe.budgetCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
                 }
                 Box(Modifier.width(1.dp).height(34.dp).background(white.copy(alpha = 0.3f)).align(Alignment.CenterVertically))
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -512,10 +535,14 @@ private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.d
                     Text(Money.format(available), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (withPending || safe.billsCents > 0) Text(listOfNotNull(
-                if (safe.billsCents > 0) "${Money.format(safe.billsCents)} d'échéances à venir" else null,
-                if (withPending) "paiements pas encore passés" else null,
-            ).joinToString(" et ") + " déjà déduits", style = MaterialTheme.typography.labelSmall, color = soft, modifier = Modifier.padding(top = 6.dp))
+            val notes = listOfNotNull(
+                safe.expected?.let { (d, c) -> "Avance de ${Money.formatWhole(c)} attendue vers le ${PayCycle.short(d)} comptée" },
+                listOfNotNull(
+                    if (safe.billsCents > 0) "${Money.format(safe.billsCents)} d'échéances à venir" else null,
+                    if (withPending) "paiements pas encore passés" else null,
+                ).takeIf { it.isNotEmpty() }?.joinToString(" et ")?.let { "$it déjà déduits" },
+            )
+            notes.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = soft, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }
@@ -525,7 +552,8 @@ private class TileData(val icon: ImageVector, val color: Color, val value: Strin
 
 @Composable
 private fun Tile(t: TileData) {
-    MpCard(Modifier.width(158.dp).height(150.dp), onClick = t.onClick, padding = 14.dp) {
+    // Hauteur donnée par le contenu (3 lignes de texte réservées) : rien n'est coupé quand la police du téléphone est grande.
+    MpCard(Modifier.width(158.dp), onClick = t.onClick, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(t.icon, t.color, 36.dp, round = true)
             if (t.spark != null) Sparkline(t.spark, t.color, Modifier.weight(1f).height(30.dp).padding(start = 10.dp),
@@ -535,7 +563,7 @@ private fun Tile(t: TileData) {
         Text(t.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (t.color == Color(0xFFEF5350)) t.color else MaterialTheme.colorScheme.onSurface)
         Text(t.detail ?: t.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (t.detail != null) 3 else 2, overflow = TextOverflow.Ellipsis)
+            minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -624,15 +652,53 @@ private fun WalletCard(w: WalletEntity, balance: Long, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SheetOpRow(label: String, date: LocalDate, cents: Long) {
+private fun RefundCard(m: app.moneypilot.domain.BudgetInsights.RefundMatch, cats: List<app.moneypilot.data.db.CategoryEntity>, onLink: () -> Unit, onRefuse: () -> Unit) {
+    val pretty = app.moneypilot.domain.Text::prettyLabel
+    val inDay = LocalDate.ofEpochDay(m.income.dateEpochDay)
+    val exDay = LocalDate.ofEpochDay(m.expense.dateEpochDay)
+    val cat = cats.firstOrNull { it.id == m.expense.categoryId }?.name ?: "Sans catégorie"
+    MpCard(Modifier.fillMaxWidth().padding(top = 8.dp), container = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MerchantAvatar(m.income.label, 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(pretty(m.income.label), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("reçu le ${inDay.frShort()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(Money.format(m.income.amountCents, signed = true), style = MaterialTheme.typography.titleSmall, color = incomeColor())
+        }
+        Text(buildString {
+            append("rembourse ")
+            append(m.expenses.joinToString(" et ") { pretty(it.label) })
+            append(" (${Money.format(-m.expenses.sumOf { it.amountCents })}, le ${exDay.frShort()}, $cat)")
+            append(when (m.reason) {
+                app.moneypilot.domain.BudgetInsights.Reason.DATED -> " : la date est citée dans le libellé."
+                app.moneypilot.domain.BudgetInsights.Reason.MERCHANT -> " : même marchand, même montant."
+                app.moneypilot.domain.BudgetInsights.Reason.WORD -> " : même montant, libellé « remboursement »."
+                app.moneypilot.domain.BudgetInsights.Reason.EXACT -> " : même montant au centime près."
+            })
+        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onRefuse) { Text("Ce n'en est pas un") }
+            androidx.compose.material3.FilledTonalButton(onClick = onLink) { Text("Rattacher") }
+        }
+    }
+}
+
+@Composable
+private fun SheetOpRow(label: String, date: LocalDate, cents: Long, account: String? = null, onRemove: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         MerchantAvatar(label, 36.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(app.moneypilot.domain.Text.prettyLabel(label), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(date.frShort(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(app.moneypilot.domain.Text.prettyLabel(app.moneypilot.domain.LiveOps.trimTail(label)), style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(date.frShort(), account).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(Money.format(cents, signed = true), style = MaterialTheme.typography.titleSmall)
+        if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Filled.Close, "Ce n'est pas un paiement", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

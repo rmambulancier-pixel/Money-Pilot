@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.VolunteerActivism
@@ -88,6 +89,7 @@ object CategoryStyle {
         Style(listOf("EPARGNE", "INVESTISSEMENT", "PLACEMENT"), Icons.Rounded.Savings, Color(0xFF26A69A)),
         Style(listOf("SALAIRE", "PAIE", "REVENU"), Icons.Rounded.Work, Color(0xFF2EB872)),
         Style(listOf("REMBOURSEMENT"), Icons.Rounded.CurrencyExchange, Color(0xFF26A69A)),
+        Style(listOf("VENTE"), Icons.Rounded.Storefront, Color(0xFF00897B)),
         Style(listOf("VIREMENTS ENVOYES", "VIREMENT ENVOYE"), Icons.AutoMirrored.Rounded.Send, Color(0xFF7E8CA0)),
         Style(listOf("VIREMENTS RECUS", "VIREMENT RECU"), Icons.AutoMirrored.Rounded.CallReceived, Color(0xFF7E8CA0)),
         Style(listOf("ENFANT", "FAMILLE", "CRECHE"), Icons.Rounded.FamilyRestroom, Color(0xFFFFA726)),
@@ -108,8 +110,9 @@ object CategoryStyle {
 
     private fun style(name: String?): Style? {
         if (name.isNullOrBlank()) return null
-        val f = TextNorm.fold(name)
-        return STYLES.firstOrNull { s -> s.keys.any { f.contains(it) } }
+        // Début de mot seulement : « EAU » ne doit pas attraper « Cadeaux » ni « Beauté ».
+        val f = " " + TextNorm.fold(name)
+        return STYLES.firstOrNull { s -> s.keys.any { f.contains(" $it") } }
     }
 
     fun icon(name: String?): ImageVector = style(name)?.icon ?: Icons.AutoMirrored.Rounded.Label

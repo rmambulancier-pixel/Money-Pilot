@@ -113,7 +113,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     val cycleDay = MutableStateFlow(1)
     val cycle: StateFlow<app.moneypilot.domain.PayCycle.Config> =
         combine(repo.transactions, repo.categories, cycleMode, cycleDay) { t, c, mode, day ->
-            app.moneypilot.domain.PayCycle.Config(mode, day, if (mode == app.moneypilot.domain.PayCycle.Mode.AUTO) app.moneypilot.domain.PayCycle.detectPaydays(t, c) else emptyList())
+            app.moneypilot.domain.PayCycle.config(mode, day, t, c)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, app.moneypilot.domain.PayCycle.Config())
 
     /** Cycle en cours (nommé par son mois). */
@@ -306,6 +306,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             repo.repairSwappedTransfers()
             repo.linkRulesToTransactions()
             repo.prettifyRuleLabels()
+            repo.classifyEmployerPayments()
             app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
             saveCleanupSignature(repo.dataSignature())
             when {

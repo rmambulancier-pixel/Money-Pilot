@@ -70,7 +70,12 @@ object FinanceEngine {
 
     fun balances(wallets: List<WalletEntity>, txs: List<TransactionEntity>): Map<Long, Long> {
         val sums = txs.filter { it.isActive() }.groupBy { it.walletId }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
-        return wallets.associate { it.id to it.initialBalanceCents + (sums[it.id] ?: 0L) }
+        // Un placement ne vaut jamais moins que zéro : un solde négatif veut dire qu'on a retiré des gains
+        // (ou que la valeur n'a pas été mise à jour), pas une dette.
+        return wallets.associate { w ->
+            val b = w.initialBalanceCents + (sums[w.id] ?: 0L)
+            w.id to if (w.type == WalletType.PLACEMENT) b.coerceAtLeast(0) else b
+        }
     }
 
     /** Total de tous les portefeuilles non archivés. Les virements internes s'annulent. */

@@ -3,7 +3,17 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.12.0**
+Version actuelle : **0.12.1**
+
+## Nouveautés de la v0.12.1
+
+- Paie en deux fois : le règlement du début de mois ouvre la période, l'avance du milieu de mois est reconnue à part (jour et montant habituels) et comptée dans le reste à vivre tant qu'elle n'est pas arrivée. Les versements de l'employeur arrivés sans catégorie sont classés en salaire. Prochaine paie annoncée sur sa fenêtre habituelle (« entre le 2 et le 6 »).
+- Paiements en direct : une demande d'argent, un paiement seulement programmé ou une offre de données ne sont plus comptés ; une notification reçue deux fois ne compte qu'une fois ; une ligne fausse se retire d'un appui.
+- Budgets lisibles : dépense inhabituelle signalée (« dont Assurance auto 180,00 €, inhabituel : sans lui, dans les clous »), plafond sous l'habitude signalé avec un ajustement en un geste.
+- Remboursements à rattacher, proposés dans « À faire » : date citée dans le libellé (frais remboursés par l'employeur, y compris deux péages ensemble), même marchand, mot « remboursement » ou montant au centime près. Rattaché, le remboursement vient en déduction de la dépense.
+- Petits virements du même jour vers l'épargne (arrondis) regroupés en une ligne dans les opérations.
+- « Gagner plus » : tes ventes en ligne réelles (virements « Ventes »), meilleur mois, et le seuil de 30 ventes ou 2 000 € par an au-delà duquel la plateforme transmet les ventes au fisc.
+- Capture d'écran longue : chaque élément de liste porte le fond de l'écran. Tuiles de l'accueil à hauteur de leur contenu (plus de texte coupé). Icônes de catégorie par début de mot (Cadeaux et Beauté n'ont plus l'icône de l'énergie). Un placement ne s'affiche plus en négatif.
 
 ## Nouveautés de la v0.12.0
 
