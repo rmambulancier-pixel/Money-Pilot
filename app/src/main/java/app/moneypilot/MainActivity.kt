@@ -60,6 +60,7 @@ import app.moneypilot.ui.Route
 import app.moneypilot.ui.Tab
 import app.moneypilot.data.bank.BankService
 import app.moneypilot.ui.components.MpIcons
+import app.moneypilot.ui.screens.BoutiqueScreen
 import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.PayCycleScreen
 import app.moneypilot.ui.screens.SavingsPlanScreen
@@ -338,6 +339,7 @@ class MainActivity : FragmentActivity() {
                     Route.Report -> ReportScreen(vm)
                     Route.Cycle -> PayCycleScreen(vm, app.settings)
                     Route.Savings -> SavingsPlanScreen(vm)
+                    Route.Boutique -> BoutiqueScreen(vm)
                     Route.Alerts -> AlertsScreen(vm)
                     Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)

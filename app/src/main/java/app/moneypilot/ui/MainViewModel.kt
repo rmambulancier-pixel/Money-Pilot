@@ -56,6 +56,7 @@ sealed interface Route {
     data object Report : Route
     data object Cycle : Route
     data object Savings : Route
+    data object Boutique : Route
     data object Alerts : Route
     data object Investments : Route
     data object Subscriptions : Route

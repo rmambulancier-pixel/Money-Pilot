@@ -104,6 +104,27 @@ class ScreensTest {
     @Test fun alertes() = run("alertes") { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
     @Test fun echeances() = run("echeances") { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
+    /** Boutique reliée à Étal : 8 mois de ventes fictives, commandes fournisseurs, stock. */
+    @Test fun boutique() = run("boutique") { vm, _ ->
+        androidx.compose.runtime.LaunchedEffect(Unit) { vm.etal.value = sampleEtal() }
+        app.moneypilot.ui.screens.BoutiqueScreen(vm)
+    }
+
+    private fun sampleEtal(): app.moneypilot.domain.Echange.Activite {
+        val today = LocalDate.now()
+        val ventes = ArrayList<app.moneypilot.domain.Echange.Vente>()
+        var id = 1L
+        listOf(3, 5, 4, 7, 6, 9, 13, 5).forEachIndexed { i, n ->
+            val m = java.time.YearMonth.from(today).minusMonths((7 - i).toLong())
+            repeat(n) { k ->
+                val d = m.atDay(minOf(1 + k * 2, if (i == 7) today.dayOfMonth else 28))
+                ventes += app.moneypilot.domain.Echange.Vente(id++, d.toString(), 900L + (k % 4) * 250, if (k % 5 == 0) 120 else 0, 260, 15,
+                    if (k % 6 == 5) "eBay" else "Vinted")
+            }
+        }
+        val commandes = (0..3).map { i -> app.moneypilot.domain.Echange.Commande(i.toLong(), today.minusMonths((7 - 2 * i).toLong()).withDayOfMonth(5).toString(), "Nihaojewelry", 60_00L + i * 15_00) }
+        return app.moneypilot.domain.Echange.Activite(ventes = ventes, commandes = commandes, stock = app.moneypilot.domain.Echange.Stock(46, 119_60, 31))
+    }
 
     private suspend fun seed(db: AppDatabase, heavy: Boolean = false) {
         val today = LocalDate.now()

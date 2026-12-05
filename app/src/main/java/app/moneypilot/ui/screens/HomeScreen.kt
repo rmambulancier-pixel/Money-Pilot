@@ -202,6 +202,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val plan = rememberSavingsPlan(vm)
     var refundDismissed by remember { mutableStateOf(settings.refundDismissed) }
     val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
+    val etalData by vm.etal.collectAsStateWithLifecycle()
+    val boutique = remember(etalData, txs, cats) { etalData?.let { app.moneypilot.domain.Boutique.build(it, txs, cats, today) } }
     var etalOn by remember { mutableStateOf(settings.echangeEtal) }
     val refunds = remember(txs, cats, refundDismissed) { app.moneypilot.domain.BudgetInsights.refunds(txs, cats, today, refundDismissed) }
     var crashed by remember { mutableStateOf(app.moneypilot.diag.Diagnostics.lastCrash(ctx) != null) }
@@ -271,6 +273,12 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             if (today.dayOfMonth <= 7) {
                 val prev = YearMonth.from(today).minusMonths(1)
                 add(TileData(Icons.Rounded.CalendarMonth, Color(0xFF4F8DFF), prev.fr().substringBefore(' '), "ton bilan du mois") { vm.push(Route.Recap(prev)) })
+            }
+            boutique?.let { b ->
+                val m = b.months.lastOrNull()
+                add(TileData(Icons.Rounded.Storefront, Color(0xFF00A88E), Money.formatWhole(if (b.fromEtal) m?.marge ?: 0 else m?.encaisse ?: 0, signed = true),
+                    if (b.fromEtal) "marge de la boutique ce mois-ci" else "virements de la boutique ce mois-ci",
+                    spark = b.months.takeLast(6).map { if (b.fromEtal) it.marge else it.encaisse }) { vm.push(Route.Boutique) })
             }
             if (plan.spendLessCents > 0) add(TileData(Icons.Rounded.TrendingDown, Color(0xFF2EB872), Money.formatWhole(plan.spendLessCents), "d'économies possibles par mois") { vm.push(Route.Savings) })
             household?.let { h ->

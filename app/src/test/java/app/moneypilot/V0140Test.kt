@@ -1,0 +1,68 @@
+package app.moneypilot
+
+import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.domain.Boutique
+import app.moneypilot.domain.CategoryKind
+import app.moneypilot.domain.Echange
+import app.moneypilot.domain.TxKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** v0.14.0 : la boutique (Étal) comme une petite entreprise. */
+class V0140Test {
+    private val today = LocalDate.parse("2026-12-05")
+    private val cats = listOf(CategoryEntity(1, "Ventes", CategoryKind.INCOME), CategoryEntity(3, Echange.RESALE_CATEGORY, CategoryKind.EXPENSE))
+    private var id = 1L
+    private fun tx(d: String, c: Long, cat: Long?, label: String) =
+        TransactionEntity(id++, 1, c, if (c > 0) TxKind.INCOME else TxKind.EXPENSE, cat, label, dateEpochDay = LocalDate.parse(d).toEpochDay())
+
+    private fun activite(perMonth: List<Int>, stock: Int): Echange.Activite {
+        var i = 0L
+        val v = perMonth.flatMapIndexed { k, n ->
+            val m = YearMonth.from(today).minusMonths((perMonth.size - 1 - k).toLong())
+            (1..n).map { j -> Echange.Vente(i++, m.atDay(minOf(j, 28)).toString(), 10_00, 0, 3_00, 20, "Vinted") }
+        }
+        return Echange.Activite(ventes = v, stock = Echange.Stock(stock, stock * 3_00L, stock / 2))
+    }
+
+    @Test fun moisResultatEtTresorerie() {
+        val txs = listOf(tx("2026-11-10", 50_00, 1, "MANGOPAY Vinted"), tx("2026-11-03", -80_00, 3, "Nihaojewelry"))
+        val r = Boutique.build(activite(listOf(4, 6, 8, 2), 20), txs, cats, today)!!
+        val nov = r.months.first { it.ym == YearMonth.of(2026, 11) }
+        assertEquals(8, nov.ventes)
+        assertEquals(8 * (10_00 - 3_00 - 20L), nov.marge)
+        assertEquals(-30_00L, nov.tresorerie)
+        assertEquals(-30_00L, r.cashCumul.last().second)
+        assertTrue(r.advice.any { it.title.startsWith("La boutique a avancé") })
+    }
+
+    @Test fun projectionEtRupture() {
+        val r = Boutique.build(activite(listOf(4, 6, 8, 10, 12, 3), 10), emptyList(), cats, today)!!
+        assertEquals(6, r.forecast.size)
+        assertTrue(r.forecast.all { it.low <= it.ventes && it.ventes <= it.high })
+        // Rythme d'environ 10 par mois : 10 pièces ne passent pas le mois prochain.
+        assertNotNull(r.rupture)
+        assertEquals(YearMonth.from(today).plusMonths(1), r.rupture)
+        assertTrue(r.advice.first().urgent)
+    }
+
+    @Test fun lissageSurUneSerieReguliere() {
+        val f = Boutique.holt(listOf(10.0, 10.0, 10.0, 10.0))
+        assertEquals(10.0, f(3).first, 0.01)
+        assertNull(Boutique.build(null, emptyList(), cats, today))
+    }
+
+    @Test fun simulationMicroEntreprise() {
+        val r = Boutique.build(activite(listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0), 0), emptyList(), cats, today)!!
+        // 10 ventes à 10 € en 2026 : 100 € de chiffre, 12,40 € de cotisations, 1 € de versement libératoire.
+        assertEquals(100_00L, r.statut.caYear)
+        assertEquals(12_40L, r.statut.cotisationsYear)
+        assertEquals(1_00L, r.statut.liberatoireYear)
+    }
+}

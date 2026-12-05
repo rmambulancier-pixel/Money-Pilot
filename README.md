@@ -3,7 +3,14 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.13.0**
+Version actuelle : **0.14.0**
+
+## Nouveautés de la v0.14.0
+
+- Rubrique « Boutique » (Plus, et tuile de l'accueil) : l'activité Étal gérée comme une petite entreprise. Marge du mois, trésorerie de la boutique (virements reçus moins achats payés), argent pas encore viré par les plateformes ; ventes, chiffre, marge, panier moyen, marge par pièce.
+- Graphiques : ventes et achats sur 12 mois avec la courbe de marge ; projection sur 6 mois avec sa fourchette (lissage exponentiel amorti, calculé sur le téléphone) ; trésorerie cumulée ; stock et part en ligne ; plateformes et seuil de déclaration.
+- Conseils chiffrés : réassort avant rupture, stock dormant, marge serrée, argent à virer, retour de trésorerie, dépendance à une plateforme, mois au-dessus ou en dessous de la moyenne. Analyse stratégique par l'IA du téléphone (Gemini Nano, rien ne sort de l'appareil).
+- « Si tu déclares l'activité » : simulation micro-entreprise vente de marchandises (cotisations 12,4 %, versement libératoire 1 %, ACRE), sur l'année et sur 12 mois projetés.
 
 ## Nouveautés de la v0.13.0
 

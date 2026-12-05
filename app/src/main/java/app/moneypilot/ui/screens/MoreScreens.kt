@@ -1,6 +1,7 @@
 package app.moneypilot.ui.screens
 
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -99,6 +100,7 @@ fun MoreScreen(vm: MainViewModel) {
         item { MoreGroup("Comprendre", listOf(
             MoreEntry("Alertes", "Budgets, découvert, prélèvements, hausses de prix", Icons.Filled.Warning) { vm.push(Route.Alerts) },
             MoreEntry("Économies", "Dépenser moins, mettre de côté, gagner plus", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Savings) },
+            MoreEntry("Boutique", "Étal : ventes, marge, stock, trésorerie, projections", Icons.Filled.ShoppingCart) { vm.push(Route.Boutique) },
             MoreEntry("Coach", "Score, priorités, simulateur", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.Coach) },
             MoreEntry("Solde prévu", "Chaque compte jour par jour sur 60 jours", app.moneypilot.ui.components.MpIcons.BarChart) { vm.push(Route.Forecast) },
             MoreEntry("Abonnements", "Total mensuel, doublons, résiliation", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Subscriptions) },
