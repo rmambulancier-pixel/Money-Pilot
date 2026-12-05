@@ -128,8 +128,16 @@ object Echange {
                 ?: window.filter { r.amount > 0 && -it.amountCents == r.amount }.minByOrNull { kotlin.math.abs(it.dateEpochDay - r.date.toEpochDay()) }
             pick?.let { used += it.id }
         }
+        // Fournisseur de stock propre (Nihaojewelry…) : tous ses paiements sont des achats pour la revente, même un port
+        // payé à part ou une commande oubliée dans Étal. Pas les magasins généralistes, qui servent aussi au foyer.
+        val supplierWords = a.commandes.flatMap { c -> Text.fold(c.fournisseur).split(' ').filter { it.length >= 5 && it !in GENERALISTES } }.toSet()
+        if (supplierWords.isNotEmpty()) pool.filter { t -> val f = " ${Text.fold(t.label)} "; supplierWords.any { w -> " $w" in f } }.forEach { used += it.id }
         return used
     }
+
+    /** Magasins et places de marché généralistes : un paiement chez eux n'est un achat de stock que s'il correspond à une commande. */
+    private val GENERALISTES = setOf("AMAZON", "ALIEXPRESS", "SHEIN", "CDISCOUNT", "PAYPAL", "ACTION", "LECLERC", "CARREFOUR", "AUCHAN",
+        "INTERMARCHE", "LIDL", "VINTED", "EBAY", "LEBONCOIN", "FNAC", "DARTY", "DECATHLON", "WISH", "JOOM", "TEMU")
 
     // ---------- Bilan pour « Gagner plus » ----------
 

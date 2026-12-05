@@ -3,7 +3,11 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.14.0**
+Version actuelle : **0.14.1**
+
+## Nouveautés de la v0.14.1
+
+- Boutique : tous les paiements à un fournisseur de stock d'Étal (Nihaojewelry…) comptent comme achats pour la revente, y compris un port payé à part ou une commande absente d'Étal ; les magasins généralistes (Action, Amazon…) seulement quand ils correspondent à une commande. Les commandes d'Étal payées hors banque comptent aussi.
 
 ## Nouveautés de la v0.14.0
 

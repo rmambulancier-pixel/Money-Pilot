@@ -65,4 +65,22 @@ class V0140Test {
         assertEquals(12_40L, r.statut.cotisationsYear)
         assertEquals(1_00L, r.statut.liberatoireYear)
     }
+
+    @Test fun tousLesPaiementsDuFournisseurDeStock() {
+        val a = Echange.Activite(commandes = listOf(Echange.Commande(1, "2026-10-13", "Nihaojewelry", 31_07)),
+            fournitures = listOf(Echange.Fourniture(2, "2026-11-21", "Action", 5_00)))
+        val port = tx("2026-10-14", -14_50, null, "Nihaojewelry")            // port payé à part
+        val oubli = tx("2026-08-20", -8_79, null, "Fr.nihaojewelry.com")      // commande absente d'Étal
+        val courses = tx("2026-11-22", -23_40, null, "Action")               // magasin généraliste : non
+        val order = tx("2026-10-13", -31_07, null, "Nihaojewelry")
+        assertEquals(setOf(port.id, oubli.id, order.id), Echange.purchaseMatches(listOf(port, oubli, courses, order), a))
+    }
+
+    @Test fun commandeEtalSansPaiementBancaireComptee() {
+        val a = activite(listOf(2), 5).copy(commandes = listOf(Echange.Commande(9, "2026-12-02", "Nihaojewelry", 20_00)))
+        val r = Boutique.build(a, emptyList(), cats, today)!!
+        assertEquals(20_00L, r.months.last().achats)
+        val paid = listOf(tx("2026-12-03", -20_40, 3, "Nihaojewelry"))
+        assertEquals(20_40L, Boutique.build(a, paid, cats, today)!!.months.last().achats)
+    }
 }

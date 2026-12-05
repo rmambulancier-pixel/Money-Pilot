@@ -100,18 +100,23 @@ object Boutique {
         val firstData = listOfNotNull(ventes.minOfOrNull { YearMonth.from(it.first) }, payouts.minOfOrNull { ym(it.dateEpochDay) }, bankBuys.minOfOrNull { ym(it.dateEpochDay) })
             .minOrNull() ?: now
         val start = maxOf(firstData, now.minusMonths(23))
+        // Achats : ce qui est sorti des comptes (catégorie « Achats pour la revente »), plus les commandes et fournitures
+        // d'Étal qu'aucun paiement bancaire ne règle (payées autrement : carte cadeau, porte-monnaie de la plateforme…).
+        val left = bankBuys.toMutableList()
         val etalBuys: List<Pair<YearMonth, Long>> = etal?.let { a ->
-            a.commandes.mapNotNull { c -> runCatching { YearMonth.from(LocalDate.parse(c.date)) to c.montant }.getOrNull() } +
-                a.fournitures.mapNotNull { f -> runCatching { YearMonth.from(LocalDate.parse(f.date)) to f.montant }.getOrNull() }
+            (a.commandes.map { it.date to it.montant } + a.fournitures.map { it.date to it.montant }).mapNotNull { (d, amount) ->
+                val day = runCatching { LocalDate.parse(d) }.getOrNull() ?: return@mapNotNull null
+                val paid = left.filter { it.dateEpochDay in day.toEpochDay() - 1..day.toEpochDay() + 7 && abs(-it.amountCents - amount) * 4 <= amount }
+                    .minByOrNull { abs(-it.amountCents - amount) }
+                if (paid != null) { left.remove(paid); null } else YearMonth.from(day) to amount
+            }
         }.orEmpty()
-        // Les achats viennent de la banque (ce qui est vraiment sorti) ; à défaut, d'Étal.
-        val useBank = bankBuys.isNotEmpty()
         val months = generateSequence(start) { it.plusMonths(1) }.takeWhile { it <= now }.map { m ->
             val vs = ventes.filter { YearMonth.from(it.first) == m }.map { it.second }
             Month(
                 m, vs.size, vs.sumOf { it.prix }, vs.sumOf { it.cout }, vs.sumOf { it.frais }, vs.sumOf { it.emballage },
                 payouts.filter { ym(it.dateEpochDay) == m }.sumOf { it.amountCents },
-                if (useBank) -bankBuys.filter { ym(it.dateEpochDay) == m }.sumOf { it.amountCents } else etalBuys.filter { it.first == m }.sumOf { it.second },
+                -bankBuys.filter { ym(it.dateEpochDay) == m }.sumOf { it.amountCents } + etalBuys.filter { it.first == m }.sumOf { it.second },
             )
         }.toList()
 
