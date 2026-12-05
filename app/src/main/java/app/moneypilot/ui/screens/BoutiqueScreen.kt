@@ -299,7 +299,8 @@ private fun StockCard(r: Boutique.Report, st: Echange.Stock) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("${st.pieces} pièces, ${Money.formatWhole(st.valeurCout)} au prix d'achat", style = MaterialTheme.typography.titleSmall)
-                Text("${st.enLigne} en ligne" + (r.moisDeStock?.let { ", ${"%.1f".format(java.util.Locale.FRANCE, it)} mois de ventes" } ?: ""),
+                Text("${st.enLigne} en ligne" + (r.moisDeStock?.let { ", ${"%.1f".format(java.util.Locale.FRANCE, it)} mois de ventes" } ?: "") +
+                    (if (st.enCommande > 0) ". ${st.enCommande} pièces en route (${Money.formatWhole(st.valeurEnCommande)})" else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -421,7 +422,11 @@ private fun BankLines(vm: MainViewModel, txs: List<app.moneypilot.data.db.Transa
                     Text(TextNorm.prettyLabel(t.label), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     Text(LocalDate.ofEpochDay(t.dateEpochDay).frShort(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(Money.format(t.amountCents, signed = true), color = if (t.amountCents > 0) incomeColor() else expenseColor(), style = MaterialTheme.typography.titleSmall)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(Money.format(t.amountCents, signed = true), color = if (t.amountCents > 0) incomeColor() else expenseColor(), style = MaterialTheme.typography.titleSmall)
+                    if (t.amountCents < 0) Text("Pas pour la boutique", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { vm.leaveBoutique(t.id) }.padding(top = 2.dp))
+                }
             }
         }
         Text("Un achat de stock classé ailleurs ? Ouvre l'opération et choisis « ${Echange.RESALE_CATEGORY} » : il sort des budgets du foyer.",

@@ -83,4 +83,12 @@ class V0140Test {
         val paid = listOf(tx("2026-12-03", -20_40, 3, "Nihaojewelry"))
         assertEquals(20_40L, Boutique.build(a, paid, cats, today)!!.months.last().achats)
     }
+
+    @Test fun reassortEnRouteRepousseLaRupture() {
+        val base = activite(listOf(4, 6, 8, 10, 12, 3), 10)
+        val enRoute = base.copy(stock = base.stock!!.copy(enCommande = 38, valeurEnCommande = 48_42))
+        val sans = Boutique.build(base, emptyList(), cats, today)!!.rupture!!
+        val avec = Boutique.build(enRoute, emptyList(), cats, today)!!.rupture
+        assertTrue(avec == null || avec > sans)
+    }
 }

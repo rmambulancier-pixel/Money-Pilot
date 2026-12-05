@@ -340,8 +340,18 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (settings?.echangeEtal != true) { etal.value = null; return }
         val a = app.moneypilot.exchange.EtalClient.read(ctx) ?: return
         etal.value = a
-        val n = repo.applyEtalPurchases(a)
-        if (n > 0) toast("$n achat(s) pour la revente reconnu(s) grâce à Étal")
+        val s = settings ?: return
+        val before = s.etalDone
+        val seen = repo.applyEtalPurchases(a, before)
+        val fresh = seen.filter { it !in before }
+        if (fresh.isNotEmpty()) s.etalDone = before + fresh
+    }
+
+    /** « Pas pour la boutique » : sortie de la catégorie, mémorisée, puis ouverte pour être reclassée. */
+    fun leaveBoutique(id: Long) {
+        settings?.let { it.etalDone = it.etalDone + id }
+        run("Sorti de la boutique") { leaveBoutique(id) }
+        push(Route.TxEditor(txId = id))
     }
 
     fun refreshEtal() { viewModelScope.launch(Dispatchers.IO) { syncEtal() } }

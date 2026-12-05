@@ -3,7 +3,12 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.14.1**
+Version actuelle : **0.14.2**
+
+## Nouveautés de la v0.14.2
+
+- Boutique : « Pas pour la boutique » sur un achat (cadeau pour les enfants chez le même fournisseur) le sort de la boutique pour de bon ; l'échange ne le remet plus.
+- Réassort payé mais pas encore livré (Étal) : affiché dans le stock et pris en compte pour la date de rupture.
 
 ## Nouveautés de la v0.14.1
 

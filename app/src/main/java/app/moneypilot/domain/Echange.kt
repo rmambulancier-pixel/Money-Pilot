@@ -66,9 +66,11 @@ object Echange {
         val marge get() = prix - frais - cout - emballage
     }
 
-    @Serializable data class Commande(val id: Long, val date: String, val fournisseur: String, val montant: Long)
+    /** [recue] faux : réassort payé mais pas encore livré. */
+    @Serializable data class Commande(val id: Long, val date: String, val fournisseur: String, val montant: Long, val recue: Boolean = true)
     @Serializable data class Fourniture(val id: Long, val date: String, val fournisseur: String, val montant: Long)
-    @Serializable data class Stock(val pieces: Int = 0, val valeurCout: Long = 0, val enLigne: Int = 0)
+    /** [enCommande] : pièces payées pas encore livrées, pour [valeurEnCommande]. */
+    @Serializable data class Stock(val pieces: Int = 0, val valeurCout: Long = 0, val enLigne: Int = 0, val enCommande: Int = 0, val valeurEnCommande: Long = 0)
 
     fun parseActivite(s: String): Activite? = runCatching { json.decodeFromString(Activite.serializer(), s) }.getOrNull()
         ?.takeIf { it.version >= 1 }

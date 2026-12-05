@@ -175,6 +175,11 @@ class AppSettings(context: Context) {
 
     fun anchorWallet(id: Long, day: Long = java.time.LocalDate.now().toEpochDay()) { walletAnchors = walletAnchors + (id to day) }
 
+    /** Paiements déjà rattachés une fois à la boutique par l'échange (on ne les y remet pas si l'utilisateur les en sort). */
+    var etalDone: Set<Long>
+        get() = prefs.getString("etal_done", "")!!.split(',').mapNotNull { it.toLongOrNull() }.toSet()
+        set(v) = prefs.edit().putString("etal_done", v.sorted().takeLast(3000).joinToString(",")).apply()
+
     /** Échange avec Étal (Vinted Assistant), activé par l'utilisateur. */
     var echangeEtal: Boolean
         get() = prefs.getBoolean("echange_etal", false)

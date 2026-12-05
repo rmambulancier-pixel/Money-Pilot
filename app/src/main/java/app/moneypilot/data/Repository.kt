@@ -411,17 +411,27 @@ class Repository(private val db: AppDatabase) {
      * Paiements qui règlent une commande fournisseur ou une fourniture d'Étal : classés en « Achats pour la revente ».
      * Aucune règle apprise (un magasin comme Action sert aussi au foyer). Retourne le nombre d'opérations reclassées.
      */
-    suspend fun applyEtalPurchases(a: app.moneypilot.domain.Echange.Activite): Int = db.withTransaction {
+    /**
+     * [done] : opérations déjà classées une fois par l'échange ; si l'utilisateur les a sorties de la boutique (achat pour
+     * les enfants chez le même fournisseur), on n'y revient pas. Retourne les opérations reclassées.
+     */
+    suspend fun applyEtalPurchases(a: app.moneypilot.domain.Echange.Activite, done: Set<Long> = emptySet()): List<Long> = db.withTransaction {
         ensureDefaultCategories()
         val cat = db.categories().getAll().firstOrNull {
             Text.fold(it.name) == Text.fold(app.moneypilot.domain.Echange.RESALE_CATEGORY) && it.kind == app.moneypilot.domain.CategoryKind.EXPENSE
-        } ?: return@withTransaction 0
+        } ?: return@withTransaction emptyList()
         val all = db.transactions().getAll()
         val ids = app.moneypilot.domain.Echange.purchaseMatches(all, a)
         val now = System.currentTimeMillis()
-        val change = all.filter { it.id in ids && it.categoryId != cat.id }
+        val change = all.filter { it.id in ids && it.id !in done && it.categoryId != cat.id }
         change.forEach { db.transactions().update(it.copy(categoryId = cat.id, updatedAt = now)) }
-        change.size
+        // Déjà dans la bonne catégorie : à mémoriser aussi, pour ne pas les y remettre si on les en sort.
+        all.filter { it.id in ids }.map { it.id }
+    }
+
+    /** Sortir un paiement de la boutique : plus de catégorie, à reclasser par l'utilisateur. */
+    suspend fun leaveBoutique(id: Long) = db.withTransaction {
+        db.transactions().getById(id)?.let { db.transactions().update(it.copy(categoryId = null, updatedAt = System.currentTimeMillis())) }
     }
 
     /** Valeur constatée d'un portefeuille (placements) : le solde de départ est ajusté pour l'atteindre, sans créer d'opération. */

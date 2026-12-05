@@ -144,7 +144,9 @@ object Boutique {
         val stock = etal?.stock
         val moisDeStock = if (stock != null && parMois > 0 && fromEtal) stock.pieces / parMois else null
         var cumulSold = 0.0
-        val rupture = if (stock != null && fromEtal && stock.pieces > 0) forecast.firstOrNull { cumulSold += it.ventes; cumulSold > stock.pieces }?.ym else null
+        // Le réassort en route compte : il sera vendable avant que le stock actuel soit épuisé.
+        val available = (stock?.pieces ?: 0) + (stock?.enCommande ?: 0)
+        val rupture = if (stock != null && fromEtal && available > 0) forecast.firstOrNull { cumulSold += it.ventes; cumulSold > available }?.ym else null
 
         var cash = 0L
         val cashCumul = months.map { cash += it.tresorerie; it.ym to cash }
@@ -210,7 +212,8 @@ object Boutique {
         if (r.rupture != null) {
             val need = ceil(r.ventesParMois * 2).toLong()
             out += Advice("Réassort à prévoir avant ${Insights.monthName(r.rupture)}",
-                "Au rythme projeté, le stock actuel (${r.stock?.pieces ?: 0} pièces) sera épuisé en ${Insights.monthName(r.rupture)}. " +
+                "Au rythme projeté, le stock (${r.stock?.pieces ?: 0} pièces" + (r.stock?.enCommande?.takeIf { it > 0 }?.let { ", plus $it en route" } ?: "") +
+                    ") sera épuisé en ${Insights.monthName(r.rupture)}. " +
                     "Deux mois de ventes, c'est environ $need pièces, soit ${Money.formatWhole(need * pieceCost)} au coût moyen actuel.",
                 urgent = r.rupture <= YearMonth.from(today).plusMonths(1))
         }
