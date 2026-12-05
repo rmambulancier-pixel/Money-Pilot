@@ -3,7 +3,11 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.14.2**
+Version actuelle : **0.14.3**
+
+## Nouveautés de la v0.14.3
+
+- Analyse de la boutique par l'IA du téléphone : réponse limitée à 256 jetons, la limite de Gemini Nano (la demande en réclamait 320 et était refusée).
 
 ## Nouveautés de la v0.14.2
 

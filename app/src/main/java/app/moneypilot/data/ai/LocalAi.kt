@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
  * Le texte envoyé au modèle ne quitte pas l'appareil. Si le téléphone ne le permet pas, tout le reste de l'app fonctionne sans.
  */
 class LocalAi {
+    companion object { const val MAX_OUTPUT = 256 }
+
     enum class State { UNKNOWN, UNAVAILABLE, DOWNLOADABLE, DOWNLOADING, AVAILABLE, ERROR }
 
     private val _state = MutableStateFlow(State.UNKNOWN)
@@ -54,7 +56,8 @@ class LocalAi {
     suspend fun ask(prompt: String, maxTokens: Int = 220, temperature: Float = 0.2f): String {
         val r = client().generateContent(generateContentRequest(TextPart(prompt)) {
             this.temperature = temperature
-            this.maxOutputTokens = maxTokens
+            // Gemini Nano refuse plus de 256 jetons en sortie.
+            this.maxOutputTokens = maxTokens.coerceIn(1, MAX_OUTPUT)
         })
         return r.candidates.firstOrNull()?.text?.trim().orEmpty()
     }

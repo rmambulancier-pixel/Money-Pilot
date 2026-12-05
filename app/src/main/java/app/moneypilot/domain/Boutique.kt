@@ -269,6 +269,6 @@ object Boutique {
         r.stock?.let { appendLine("Stock : ${it.pieces} pièces (${Money.format(it.valeurCout)} au prix d'achat), ${it.enLigne} en ligne.") }
         appendLine("Projection 6 mois (ventes) : " + r.forecast.joinToString { "${it.ym} ${"%.0f".format(java.util.Locale.FRANCE, it.ventes)} (${"%.0f".format(java.util.Locale.FRANCE, it.low)} à ${"%.0f".format(java.util.Locale.FRANCE, it.high)})" })
         appendLine("Trésorerie cumulée de la boutique : ${Money.format(r.cashCumul.lastOrNull()?.second ?: 0)}.")
-        appendLine("Écris en français, sans tiret long, 4 conseils concrets et chiffrés, un par ligne, commençant par « • ». Pas d'introduction ni de conclusion.")
+        appendLine("Écris en français, sans tiret long, 4 conseils concrets et chiffrés, une phrase courte chacun, un par ligne, commençant par « • ». Pas d'introduction ni de conclusion.")
     }
 }

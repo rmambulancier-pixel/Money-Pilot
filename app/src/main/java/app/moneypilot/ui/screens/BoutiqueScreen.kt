@@ -372,7 +372,7 @@ private fun AiCard(vm: MainViewModel, r: Boutique.Report) {
                     val ai = vm.ai ?: return@withContext "IA du téléphone indisponible."
                     runCatching {
                         if (ai.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) "IA du téléphone pas prête : Plus, IA du téléphone, pour la télécharger."
-                        else ai.ask(Boutique.prompt(r), maxTokens = 320, temperature = 0.3f).replace(" — ", " : ").replace("—", ",")
+                        else ai.ask(Boutique.prompt(r), maxTokens = 256, temperature = 0.3f).replace(" — ", " : ").replace("—", ",")
                     }.getOrElse { "L'IA du téléphone n'a pas répondu (${it.message ?: "erreur"})." }
                 }
                 busy = false
