@@ -107,8 +107,9 @@ class MainActivity : FragmentActivity() {
         const val ACTION_SAVINGS = "app.moneypilot.action.SAVINGS"
         const val ACTION_ASK = "app.moneypilot.action.ASK"
         const val ACTION_ALERTS = "app.moneypilot.action.ALERTS"
+        const val ACTION_BOUTIQUE = "app.moneypilot.action.BOUTIQUE"
         const val ACTION_OPERATIONS = "app.moneypilot.action.OPERATIONS"
-        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS)
+        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS, ACTION_BOUTIQUE)
     }
 
 
@@ -273,6 +274,7 @@ class MainActivity : FragmentActivity() {
                 ACTION_SAVINGS -> vm.push(Route.Savings)
                 ACTION_ASK -> vm.selectTab(Tab.HOME)
                 ACTION_ALERTS -> vm.push(Route.Alerts)
+                ACTION_BOUTIQUE -> vm.push(Route.Boutique)
                 ACTION_OPERATIONS -> vm.selectTab(Tab.OPERATIONS)
             }
             shortcut = null

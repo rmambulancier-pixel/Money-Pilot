@@ -3,7 +3,14 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.14.3**
+Version actuelle : **0.15.0**
+
+## Nouveautés de la v0.15.0
+
+- Boutique : bénéfice net toutes charges comprises, par vente, pour le mois et pour l'année, calculé sur les ventes reçues d'Étal (coût, frais, envoi non refacturé, emballage, cotisations, impôt). Vert au-dessus de 62 %, orange de 60 à 62 %, rouge sous 60 %.
+- Notification immédiate quand une vente récente ou le mois passe en orange ou en rouge, une fois par niveau ; le tap ouvre la Boutique.
+- Cotisations comptées à 12,4 % par prudence, ACRE à 9,3 % la première année (interrupteur dans la Boutique), impôt à zéro par défaut.
+- Seuil de déclaration des plateformes suivi pour Vinted, eBay, Leboncoin, Depop et Opla : 30 ventes ou 2 000 € par an.
 
 ## Nouveautés de la v0.14.3
 

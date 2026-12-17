@@ -1,5 +1,6 @@
 package app.moneypilot.data.bank
 
+import app.moneypilot.exchange.EtalClient
 import app.moneypilot.domain.PayCycle
 import app.moneypilot.widget.BalanceWidget
 import android.Manifest
@@ -88,6 +89,7 @@ object Notifier {
     private const val CHANNEL = "alerts"
     private const val OPS = "operations"
     private const val RECAP = "recap"
+    private const val MARGIN = "marge"
     private const val GROUP = "moneypilot"
     private const val BRAND = 0xFF2F6BFF.toInt()
 
@@ -99,6 +101,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Points à surveiller (budgets, hausses, doublons)", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(OPS, "Nouvelles opérations", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(RECAP, "Bilans", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(MARGIN, "Bénéfice net de la boutique (orange et rouge)", NotificationManager.IMPORTANCE_HIGH))
     }
 
     private fun open(ctx: Context, action: String?, code: Int) = PendingIntent.getActivity(ctx, code,
@@ -133,6 +136,24 @@ object Notifier {
             .build()
         nm.notify(1, n)
         return keys
+    }
+
+    /**
+     * Bénéfice net de la boutique sous la cible ou le plancher : une notification par appel, la plus grave en titre,
+     * les autres en lignes. Ouvre la Boutique. Retourne vrai si elle a pu être envoyée.
+     */
+    fun notifyMargin(ctx: Context, alerts: List<app.moneypilot.domain.NetMargin.Alert>): Boolean {
+        if (alerts.isEmpty() || !allowed(ctx)) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java); channels(nm)
+        val sorted = alerts.sortedBy { if (it.level == app.moneypilot.domain.NetMargin.Level.RED) 0 else 1 }
+        val first = sorted.first()
+        val n = builder(ctx, MARGIN, first.title, first.text, sorted.map { it.title }, if (sorted.size > 1) "${sorted.size} alertes" else null,
+            MainActivity.ACTION_BOUTIQUE, 51)
+            .setColor(if (first.level == app.moneypilot.domain.NetMargin.Level.RED) 0xFFE53935.toInt() else 0xFFFB8C00.toInt())
+            .setStyle(Notification.BigTextStyle().bigText((listOf(first.text) + sorted.drop(1).map { "• ${it.title}" }).joinToString("\n")))
+            .build()
+        nm.notify(5, n)
+        return true
     }
 
     /** Nouvelles opérations reçues de la banque : libellé et montant de chacune. */
@@ -196,6 +217,8 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 if (lines.isNotEmpty()) Notifier.notify(app, lines, id = 2, title = "Bilan de ${Insights.monthName(prev)}")
                 app.settings.lastRecapMonth = prev.toString()
             }
+            // Étal relié : bénéfice net des ventes récentes, alerte orange ou rouge.
+            if (app.settings.echangeEtal) EtalClient.read(app)?.let { a -> app.marginCheck(a) }
             BalanceWidget.refresh(app)
             Result.success()
         } catch (e: Exception) {
