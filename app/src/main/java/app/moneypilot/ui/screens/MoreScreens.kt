@@ -684,7 +684,7 @@ fun SecurityScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Montants dans le widget")
-                    Text("Le widget d'écran d'accueil n'est pas protégé par le verrouillage : désactive pour afficher « •••• € »",
+                    Text("Les widgets et le centre de commandement d'Étal ne sont pas protégés par le verrouillage : désactive pour masquer les montants",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(widgetAmounts, { widgetAmounts = it; settings.widgetShowAmounts = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
@@ -692,7 +692,8 @@ fun SecurityScreen(
             if (etalHere || etal) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Échange avec Étal")
-                    Text("Étal lit les virements de Vinted, eBay et Leboncoin et tes achats pour la revente, rien d'autre ; " +
+                    Text("Étal lit les virements de Vinted, eBay et Leboncoin, tes achats pour la revente et, pour son centre de commandement, " +
+                        "ton montant sûr par jour et ton disponible, rien d'autre ; " +
                         "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })

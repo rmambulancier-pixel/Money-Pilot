@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond Terre nuit des widgets compacts (Coffre#28), identique à celui du centre de commandement d'Étal. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#F2211A16" />
+    <corners android:radius="28dp" />
+</shape>

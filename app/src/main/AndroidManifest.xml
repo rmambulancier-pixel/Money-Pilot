@@ -93,6 +93,14 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
+        <!-- Centre de commandement d'Étal (Coffre#28) : ligne « sûr par jour et disponible », lisible par Étal seul
+             (paquet et certificat vérifiés dans le code), lecture seule, rien d'autre. -->
+        <provider
+            android:name=".exchange.ResumeProvider"
+            android:authorities="app.moneypilot.resume"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- Widget d'écran d'accueil : calculé localement, aucune connexion. -->
         <receiver
             android:name=".widget.BalanceWidget"
@@ -115,6 +123,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_info" />
+        </receiver>
+        <!-- Widget compact 4 × 1, aligné sur ceux d'Étal et de MesHeures (Coffre#28). -->
+        <receiver
+            android:name=".widget.CompactWidget"
+            android:exported="true"
+            android:label="MoneyPilot : compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_compact_info" />
         </receiver>
     </application>
 </manifest>

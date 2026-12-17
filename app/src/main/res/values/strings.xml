@@ -3,6 +3,7 @@
     <string name="app_name">MoneyPilot</string>
     <string name="widget_loading">Calcul en cours…</string>
     <string name="widget_description">Sûr à dépenser par jour et disponible, calculés sur le téléphone</string>
+    <string name="widget_compact_description">Compact 4 × 1 : sûr par jour et disponible jusqu\'à la fin de la période</string>
     <string name="widget_quick_description">Saisir une dépense, un revenu ou poser une question en un geste</string>
     <string name="sc_expense">Dépense</string>
     <string name="sc_expense_long">Nouvelle dépense</string>
