@@ -340,6 +340,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (settings?.echangeEtal != true) { etal.value = null; return }
         val a = app.moneypilot.exchange.EtalClient.read(ctx) ?: return
         etal.value = a
+        (ctx.applicationContext as? app.moneypilot.MoneyPilotApp)?.marginCheck(a)
         val s = settings ?: return
         val before = s.etalDone
         val seen = repo.applyEtalPurchases(a, before)

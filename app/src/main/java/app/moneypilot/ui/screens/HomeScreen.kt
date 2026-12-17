@@ -203,7 +203,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     var refundDismissed by remember { mutableStateOf(settings.refundDismissed) }
     val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
     val etalData by vm.etal.collectAsStateWithLifecycle()
-    val boutique = remember(etalData, txs, cats) { etalData?.let { app.moneypilot.domain.Boutique.build(it, txs, cats, today) } }
+    val boutique = remember(etalData, txs, cats) { etalData?.let { app.moneypilot.domain.Boutique.build(it, txs, cats, today, vm.settings?.marginParams ?: app.moneypilot.domain.NetMargin.Params()) } }
     var etalOn by remember { mutableStateOf(settings.echangeEtal) }
     val refunds = remember(txs, cats, refundDismissed) { app.moneypilot.domain.BudgetInsights.refunds(txs, cats, today, refundDismissed) }
     var crashed by remember { mutableStateOf(app.moneypilot.diag.Diagnostics.lastCrash(ctx) != null) }
