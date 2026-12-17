@@ -45,7 +45,9 @@ Le curseur a une ligne. Colonne `json` : le document. Côté MoneyPilot, colonne
 
 - Montants en centimes, entiers. Dates `AAAA-MM-JJ`, heure de Paris.
 - `ventes` : ventes non annulées. `date` absente si Étal ne la connaît pas. `plateforme` : `Vinted`, `eBay`,
-  `Leboncoin`, `Vente directe`, `Autre`.
+  `Leboncoin`, `Depop`, `Opla`, `Vente directe`, `Autre`. `envoi` (facultatif, 0 par défaut) : envoi payé par le
+  vendeur et non refacturé à l'acheteur. Les autres champs qu'Étal ajoute (bénéfice net, niveau) sont ignorés :
+  MoneyPilot recalcule le bénéfice net avec ses propres réglages.
 - `commandes.montant` : total payé (articles, port, frais), tel qu'Étal le connaît.
 - `stock` : fiches en stock (brouillon, en ligne, réservée), leur coût d'achat, celles en ligne.
 
@@ -69,7 +71,14 @@ MoneyPilot :
   commande à 7 jours après, montant à 25 % près ; sinon montant exact) passe en « Achats pour la revente » : il sort
   des budgets du foyer ;
 - « Gagner plus » montre les ventes de l'année par plateforme, la marge après pièces, frais et emballages, le stock,
-  et le seuil de déclaration des plateformes (30 ventes ou 2 000 € par an et par plateforme).
+  et le seuil de déclaration des plateformes (30 ventes ou 2 000 € par an et par plateforme : Vinted, eBay,
+  Leboncoin, Depop, Opla) ;
+- la Boutique calcule le bénéfice net de chaque vente, toutes charges comprises : prix − coût − frais − envoi non
+  refacturé − emballage − cotisations (12,4 % par prudence, 9,3 % avec l'ACRE la première année) − impôt (0 par
+  défaut). Vert au-dessus de 62 %, orange de 60 à 62 % inclus, rouge sous 60 %, comparés sur les montants exacts ;
+- à chaque lecture d'Étal (ouverture de l'app, vérification toutes les 8 heures), une vente des 30 derniers jours ou
+  le mois en cours en orange ou en rouge déclenche une notification immédiate, une seule fois par niveau ; le vert
+  ne notifie pas et efface le souvenir, pour qu'une rechute alerte de nouveau.
 
 Étal (carte « Banque (MoneyPilot) » du tableau de bord) :
 - virements arrivés en banque ce mois-ci, par plateforme ;

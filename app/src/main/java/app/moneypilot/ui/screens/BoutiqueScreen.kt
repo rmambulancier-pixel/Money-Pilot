@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneypilot.domain.Boutique
+import app.moneypilot.domain.NetMargin
 import app.moneypilot.domain.Echange
 import app.moneypilot.domain.Insights
 import app.moneypilot.domain.Money
@@ -86,7 +87,8 @@ fun BoutiqueScreen(vm: MainViewModel) {
     val etal by vm.etal.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now() }
     LaunchedEffect(Unit) { if (etal == null) vm.refreshEtal() }
-    val report = remember(etal, txs, cats) { Boutique.build(etal, txs, cats, today) }
+    var params by remember { mutableStateOf(vm.settings?.marginParams ?: NetMargin.Params()) }
+    val report = remember(etal, txs, cats, params) { Boutique.build(etal, txs, cats, today, params) }
     val linked = vm.settings?.echangeEtal == true
 
     Scaffold(topBar = { BackTopBar("Boutique", onBack = vm::pop) }) { pad ->
@@ -107,10 +109,11 @@ fun BoutiqueScreen(vm: MainViewModel) {
             item { MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { MonthBars(report); Legend(listOf("Ventes" to SALES, "Achats" to BUYS, "Marge" to MARGIN)) } }
             item { SectionTitle("Projection sur 6 mois") }
             item { ForecastCard(report) }
+            report.netYear?.let { item { SectionTitle("Bénéfice net, toutes charges comprises") }; item { NetMarginCard(report) { acre -> params = params.copy(acre = acre); vm.settings?.marginParams = params } } }
             item { SectionTitle("Trésorerie de la boutique") }
             item { CashCard(report) }
             report.stock?.takeIf { report.fromEtal }?.let { st -> item { SectionTitle("Stock") }; item { StockCard(report, st) } }
-            if (report.parPlateforme.isNotEmpty()) { item { SectionTitle("Plateformes et seuil de déclaration") }; item { PlatformsCard(report) } }
+            item { SectionTitle("Plateformes et seuil de déclaration") }; item { PlatformsCard(report) }
             if (report.advice.isNotEmpty()) {
                 item { SectionTitle("Conseils") }
                 report.advice.forEach { a -> item { AdviceCard(a) } }
@@ -313,27 +316,77 @@ private fun StockCard(r: Boutique.Report, st: Echange.Stock) {
     }
 }
 
+private fun levelColor(l: NetMargin.Level) = when (l) {
+    NetMargin.Level.GREEN -> Color(0xFF43A047)
+    NetMargin.Level.ORANGE -> Color(0xFFFB8C00)
+    NetMargin.Level.RED -> Color(0xFFE53935)
+    NetMargin.Level.NONE -> Color(0xFF9E9E9E)
+}
+
+@Composable
+private fun NetMarginCard(r: Boutique.Report, onAcre: (Boolean) -> Unit) {
+    val year = r.netYear ?: return
+    val p = r.statut.params
+    MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOfNotNull(r.netMonth?.let { "Ce mois" to it }, "Sur ${r.year}" to year).forEach { (label, b) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(levelColor(b.level).copy(alpha = 0.15f)).padding(12.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(b.percentBp?.let(NetMargin::formatPercent) ?: "?", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, color = levelColor(b.level))
+                    Text("${Money.format(b.netCents)} net, ${b.level.label}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text(year.lines().joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+        if (r.ventesSousCible.isNotEmpty()) {
+            Text("Ventes des 30 derniers jours sous la cible", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            r.ventesSousCible.take(8).forEach { (v, b) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(levelColor(b.level)))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${v.plateforme}${v.date?.let { " du ${it.takeLast(2)}/${it.substring(5, 7)}" } ?: ""}, ${Money.format(v.prix)}",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(b.percentBp?.let(NetMargin::formatPercent) ?: "?", color = levelColor(b.level), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ACRE, première année : cotisations à ${NetMargin.formatPercent(p.acreRateBp)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.material3.Switch(checked = p.acre, onCheckedChange = onAcre)
+        }
+        Text("Vert au-dessus de ${NetMargin.formatPercent(p.targetBp)}, orange de ${NetMargin.formatPercent(p.floorBp)} à ${NetMargin.formatPercent(p.targetBp)}, " +
+            "rouge en dessous. Cotisations ${NetMargin.formatPercent(p.effectiveContributionBp)}" +
+            (if (p.acre) " (ACRE)" else "") + ", impôt ${NetMargin.formatPercent(p.effectiveTaxBp)}. " +
+            "Les ventes orange et rouge sont notifiées dès leur arrivée depuis Étal.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun PlatformsCard(r: Boutique.Report) {
-    val parts = r.parPlateforme.entries.sortedByDescending { it.value }
+    val parts = r.parPlateforme.entries.filter { it.value > 0 }.sortedByDescending { it.value }
     MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                Donut(parts.map { it.value.toLong() to (PLATFORM_COLORS[it.key] ?: MARGIN) }, Modifier.fillMaxSize())
-                Text("${parts.sumOf { it.value }}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (parts.isNotEmpty()) {
+                Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                    Donut(parts.map { it.value.toLong() to (PLATFORM_COLORS[it.key] ?: MARGIN) }, Modifier.fillMaxSize())
+                    Text("${parts.sumOf { it.value }}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(16.dp))
             }
-            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                parts.forEach { (p, n) ->
+                r.dac7.forEach { d ->
                     Column {
-                        Text("$p : $n vente${if (n > 1) "s" else ""} sur 30", style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(progress = { (n / 30f).coerceAtMost(1f) }, Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                            color = if (n >= 30) expenseColor() else PLATFORM_COLORS[p] ?: MARGIN)
+                        Text("${d.platform} : ${d.sales} vente${if (d.sales > 1) "s" else ""} sur 30, ${Money.formatWhole(d.revenueCents)} sur 2 000 €" +
+                            if (d.reached) ", seuil atteint" else "", style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(progress = { d.progress }, Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = if (d.reached) expenseColor() else PLATFORM_COLORS[d.platform] ?: MARGIN)
                     }
                 }
             }
         }
-        Text("Au-delà de 30 ventes ou 2 000 € dans l'année sur une plateforme, elle transmet tes ventes au fisc. Ce n'est pas un impôt en soi.",
+        Text("Seuil par plateforme et par année : 30 ventes ou 2 000 € de ventes. Au-delà, la plateforme transmet tes ventes au fisc. Ce n'est pas un impôt en soi.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -389,14 +442,14 @@ private fun StatutCard(r: Boutique.Report) {
             "vente de marchandises.", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Cotisations sur ${r.year}", Money.formatWhole(s.cotisationsYear), Modifier.weight(1f),
-                subtitle = "12,4 % de ${Money.formatWhole(s.caYear)}")
+                subtitle = "${NetMargin.formatPercent(s.params.contributionRateBp)} de ${Money.formatWhole(s.caYear)}")
             StatCard("Sur 12 mois projetés", Money.formatWhole(s.cotisationsNext12), Modifier.weight(1f),
                 subtitle = "${Money.formatWhole(s.acreNext12)} avec l'ACRE")
         }
-        Text("• Cotisations : 12,3 % du chiffre encaissé, plus 0,1 % pour la formation, payées chaque mois ou trimestre ; rien si rien n'est vendu.\n" +
-            "• Impôt : au barème avec tes salaires, ou 1 % du chiffre en plus avec le versement libératoire " +
-            "(${Money.formatWhole(s.liberatoireYear)} sur ${r.year}), selon ton revenu fiscal.\n" +
-            "• ACRE : création après le 1er juillet 2026, 25 % de cotisations en moins la première année.\n" +
+        Text("• Cotisations : 12,3 % du chiffre encaissé, plus 0,1 % pour la formation, soit 12,4 % retenus par prudence ; payées chaque mois ou trimestre, rien si rien n'est vendu.\n" +
+            "• Impôt : compté à zéro par défaut (au barème avec tes salaires). Avec le versement libératoire, 1 % du chiffre en plus, selon ton revenu fiscal" +
+            (if (s.impotYear > 0) " (${Money.formatWhole(s.impotYear)} sur ${r.year})" else "") + ".\n" +
+            "• ACRE : création après le 1er juillet 2026, cotisations à ${NetMargin.formatPercent(s.params.acreRateBp)} la première année.\n" +
             "• Pas de TVA tant que le chiffre reste sous 85 000 € par an.\n" +
             "• Inscription gratuite sur formalites.entreprises.gouv.fr. Avec un emploi salarié, vérifier ton contrat (clause d'exclusivité).\n" +
             "• Revendre tes propres affaires reste non imposable : seul le stock acheté pour être revendu est concerné.",

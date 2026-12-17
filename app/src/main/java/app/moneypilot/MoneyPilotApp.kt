@@ -8,6 +8,17 @@ import app.moneypilot.data.security.DbKeyManager
 
 class MoneyPilotApp : Application() {
 
+    /**
+     * Bénéfice net reçu d'Étal : notifie tout de suite les ventes récentes et le mois en orange ou rouge, une fois par
+     * niveau (anti-doublon). Si la notification n'a pas pu partir (permission refusée), rien n'est retenu : elle
+     * partira dès que possible. Retourne les alertes calculées.
+     */
+    fun marginCheck(a: app.moneypilot.domain.Echange.Activite): List<app.moneypilot.domain.NetMargin.Alert> {
+        val (alerts, memory) = app.moneypilot.domain.NetMargin.alerts(a, settings.marginParams, java.time.LocalDate.now(), settings.marginAlerted)
+        if (alerts.isEmpty() || app.moneypilot.data.bank.Notifier.notifyMargin(this, alerts)) settings.marginAlerted = memory
+        return alerts
+    }
+
     override fun onCreate() {
         app.moneypilot.diag.Diagnostics.appStartNanos = System.nanoTime()
         super.onCreate()
@@ -179,6 +190,25 @@ class AppSettings(context: Context) {
     var etalDone: Set<Long>
         get() = prefs.getString("etal_done", "")!!.split(',').mapNotNull { it.toLongOrNull() }.toSet()
         set(v) = prefs.edit().putString("etal_done", v.sorted().takeLast(3000).joinToString(",")).apply()
+
+    /** Calcul du bénéfice net de la boutique : cotisations (prudent 12,4 %), ACRE (9,3 %), impôt (0 par défaut). */
+    var marginParams: app.moneypilot.domain.NetMargin.Params
+        get() = app.moneypilot.domain.NetMargin.Params(
+            acre = prefs.getBoolean("margin_acre", false),
+            contributionRateBp = prefs.getInt("margin_contrib_bp", app.moneypilot.domain.NetMargin.NORMAL_RATE_BP),
+            acreRateBp = prefs.getInt("margin_acre_bp", app.moneypilot.domain.NetMargin.ACRE_RATE_BP),
+            taxRateBp = prefs.getInt("margin_tax_bp", 0),
+        )
+        set(v) = prefs.edit().putBoolean("margin_acre", v.acre).putInt("margin_contrib_bp", v.contributionRateBp)
+            .putInt("margin_acre_bp", v.acreRateBp).putInt("margin_tax_bp", v.taxRateBp).apply()
+
+    /** Dernier niveau notifié par clé (vente, mois), pour l'anti-doublon des alertes de bénéfice net. */
+    var marginAlerted: Map<String, app.moneypilot.domain.NetMargin.Level>
+        get() = prefs.getString("margin_alerted", "")!!.split(';').mapNotNull { e ->
+            val k = e.substringBefore('=', ""); val l = e.substringAfter('=', "")
+            runCatching { k.takeIf { it.isNotBlank() }?.let { it to app.moneypilot.domain.NetMargin.Level.valueOf(l) } }.getOrNull()
+        }.toMap()
+        set(v) = prefs.edit().putString("margin_alerted", v.entries.joinToString(";") { "${it.key}=${it.value.name}" }).apply()
 
     /** Échange avec Étal (Vinted Assistant), activé par l'utilisateur. */
     var echangeEtal: Boolean

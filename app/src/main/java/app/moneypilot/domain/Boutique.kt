@@ -43,9 +43,16 @@ object Boutique {
 
     /** Simulation d'une micro-entreprise de vente de marchandises (taux 2026). */
     data class Statut(
-        val caYear: Long, val cotisationsYear: Long, val liberatoireYear: Long,
+        val caYear: Long, val cotisationsYear: Long, val impotYear: Long,
         val caNext12: Long, val cotisationsNext12: Long, val acreNext12: Long,
+        val params: NetMargin.Params,
     )
+
+    /** Une plateforme face au seuil de déclaration, sur l'année civile. */
+    data class Dac7Line(val platform: String, val sales: Int, val revenueCents: Long) {
+        val reached get() = Echange.Dac7.reached(sales, revenueCents)
+        val progress get() = Echange.Dac7.progress(sales, revenueCents)
+    }
 
     data class Report(
         val months: List<Month>,
@@ -72,21 +79,24 @@ object Boutique {
         /** Ventes encaissées par les plateformes mais pas encore virées sur un compte. */
         val enAttente: Long,
         val parPlateforme: Map<String, Int>,
+        /** Vinted, eBay, Leboncoin, Depop, Opla toujours, plus toute autre plateforme qui a vendu. */
+        val dac7: List<Dac7Line>,
+        /** Bénéfice net toutes charges comprises : année, mois en cours. */
+        val netYear: NetMargin.Breakdown?,
+        val netMonth: NetMargin.Breakdown?,
+        /** Ventes des 30 derniers jours sous la cible (orange) ou le plancher (rouge), la pire d'abord. */
+        val ventesSousCible: List<Pair<Echange.Vente, NetMargin.Breakdown>>,
         val advice: List<Advice>,
         val statut: Statut,
         val fromEtal: Boolean,
     )
 
-    // Taux 2026 : vente de marchandises 12,3 % + formation professionnelle 0,1 % ; versement libératoire de l'impôt 1 %.
-    const val TAUX_COTISATIONS = 0.124
-    const val TAUX_LIBERATOIRE = 0.01
-    /** ACRE pour une création après le 1er juillet 2026 : 25 % d'exonération la première année. */
-    const val ACRE_FACTEUR = 0.75
     const val HORIZON = 6
 
-    private val ONLINE = setOf("Vinted", "eBay", "Leboncoin", "Etsy")
+    private val ONLINE = setOf("Vinted", "eBay", "Leboncoin", "Depop", "Opla", "Etsy")
 
-    fun build(etal: Echange.Activite?, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate): Report? {
+    fun build(etal: Echange.Activite?, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate,
+              params: NetMargin.Params = NetMargin.Params()): Report? {
         val resale = cats.filter { Text.fold(it.name) == Text.fold(Echange.RESALE_CATEGORY) }.map { it.id }.toSet()
         val salesCat = cats.filter { Text.fold(it.name) == "VENTES" }.map { it.id }.toSet()
         val active = txs.filter { it.deletedAt == null }
@@ -169,15 +179,25 @@ object Boutique {
             f6 + (forecast.lastOrNull()?.ca ?: 0) * (12 - forecast.size)
         }
         val statut = Statut(
-            caYear, (caYear * TAUX_COTISATIONS).roundToLong(), (caYear * TAUX_LIBERATOIRE).roundToLong(),
-            caNext12, (caNext12 * TAUX_COTISATIONS).roundToLong(), (caNext12 * TAUX_COTISATIONS * ACRE_FACTEUR).roundToLong(),
+            caYear, NetMargin.rate(caYear, params.contributionRateBp), NetMargin.rate(caYear, params.effectiveTaxBp),
+            caNext12, NetMargin.rate(caNext12, params.contributionRateBp), NetMargin.rate(caNext12, params.acreRateBp), params,
         )
-        val parPlateforme = ventes.filter { it.first.year == today.year }.groupingBy { it.second.plateforme }.eachCount()
+        val yearSales = ventes.filter { it.first.year == today.year }.map { it.second }
+        val parPlateforme = yearSales.groupingBy { it.plateforme }.eachCount()
+        val dac7 = (Echange.Dac7.PLATFORMS + parPlateforme.keys.filter { it !in Echange.Dac7.PLATFORMS && it != "Vente directe" }).distinct().map { p ->
+            Dac7Line(p, parPlateforme[p] ?: 0, yearSales.filter { it.plateforme == p }.sumOf { it.prix })
+        }
+        val monthSales = ventes.filter { YearMonth.from(it.first) == now }.map { it.second }
+        val netYear = if (fromEtal && yearSales.isNotEmpty()) NetMargin.ofSales(yearSales, params) else null
+        val netMonth = if (fromEtal && monthSales.isNotEmpty()) NetMargin.ofSales(monthSales, params) else null
+        val sousCible = ventes.filter { !it.first.isBefore(today.minusDays(30)) }.map { it.second to NetMargin.ofSale(it.second, params) }
+            .filter { it.second.level == NetMargin.Level.ORANGE || it.second.level == NetMargin.Level.RED }
+            .sortedBy { it.second.percentBp ?: 0 }
 
         val report = Report(
             months, forecast, today.year, yearMonths.sumOf { it.ventes }, caYear, yearMonths.sumOf { it.marge },
             yearMonths.sumOf { it.achats }, yearMonths.sumOf { it.encaisse }, panier, margePiece, parMois, stock, moisDeStock, rupture,
-            cashCumul, pointMort, enAttente, parPlateforme, emptyList(), statut, fromEtal,
+            cashCumul, pointMort, enAttente, parPlateforme, dac7, netYear, netMonth, sousCible, emptyList(), statut, fromEtal,
         )
         return report.copy(advice = advice(report, recent, today))
     }
@@ -208,6 +228,15 @@ object Boutique {
 
     private fun advice(r: Report, recent: List<Echange.Vente>, today: LocalDate): List<Advice> {
         val out = ArrayList<Advice>()
+        r.netMonth?.let { b ->
+            if (b.level == NetMargin.Level.RED || b.level == NetMargin.Level.ORANGE) {
+                val pct = b.percentBp?.let(NetMargin::formatPercent) ?: "?"
+                out += Advice(if (b.level == NetMargin.Level.RED) "Bénéfice net du mois sous le plancher : $pct" else "Bénéfice net du mois sous la cible : $pct",
+                    "Toutes charges comprises, il reste ${Money.format(b.netCents)} sur ${Money.format(b.revenueCents)} de ventes. " +
+                        "Plancher ${NetMargin.formatPercent(b.floorBp)}, cible ${NetMargin.formatPercent(b.targetBp)} : relever les prix d'entrée, " +
+                        "refuser les offres trop basses, regrouper les envois.", urgent = b.level == NetMargin.Level.RED)
+            }
+        }
         val pieceCost = if (recent.isEmpty()) 0 else recent.sumOf { it.cout } / recent.size
         if (r.rupture != null) {
             val need = ceil(r.ventesParMois * 2).toLong()

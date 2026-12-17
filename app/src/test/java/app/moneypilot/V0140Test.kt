@@ -60,10 +60,10 @@ class V0140Test {
 
     @Test fun simulationMicroEntreprise() {
         val r = Boutique.build(activite(listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0), 0), emptyList(), cats, today)!!
-        // 10 ventes à 10 € en 2026 : 100 € de chiffre, 12,40 € de cotisations, 1 € de versement libératoire.
+        // 10 ventes à 10 € en 2026 : 100 € de chiffre, 12,40 € de cotisations, impôt compté à zéro par défaut.
         assertEquals(100_00L, r.statut.caYear)
         assertEquals(12_40L, r.statut.cotisationsYear)
-        assertEquals(1_00L, r.statut.liberatoireYear)
+        assertEquals(0L, r.statut.impotYear)
     }
 
     @Test fun tousLesPaiementsDuFournisseurDeStock() {

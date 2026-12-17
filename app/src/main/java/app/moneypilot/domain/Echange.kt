@@ -59,9 +59,10 @@ object Echange {
     )
 
     /** Vente non annulée. [date] absente quand Étal ne la connaît pas. Montants en centimes. */
+    /** [envoi] : envoi payé par le vendeur et non refacturé (0 si Étal ne l'envoie pas). */
     @Serializable data class Vente(
         val id: Long, val date: String? = null, val prix: Long, val frais: Long = 0, val cout: Long = 0,
-        val emballage: Long = 0, val plateforme: String = "Vinted",
+        val emballage: Long = 0, val plateforme: String = "Vinted", val envoi: Long = 0,
     ) {
         val marge get() = prix - frais - cout - emballage
     }
@@ -83,6 +84,8 @@ object Echange {
         return when {
             " VINTED" in f || " MANGOPAY" in f -> "Vinted"
             " EBAY" in f -> "eBay"
+            " DEPOP" in f -> "Depop"
+            " OPLA" in f -> "Opla"
             " LEBONCOIN" in f || " ADEVINTA" in f -> "Leboncoin"
             " ETSY" in f -> "Etsy"
             else -> null
@@ -141,6 +144,20 @@ object Echange {
     private val GENERALISTES = setOf("AMAZON", "ALIEXPRESS", "SHEIN", "CDISCOUNT", "PAYPAL", "ACTION", "LECLERC", "CARREFOUR", "AUCHAN",
         "INTERMARCHE", "LIDL", "VINTED", "EBAY", "LEBONCOIN", "FNAC", "DARTY", "DECATHLON", "WISH", "JOOM", "TEMU")
 
+    /**
+     * Seuil de déclaration des plateformes (directive DAC7), par plateforme et par année civile : 30 ventes ou
+     * 2 000 € de ventes. Ce n'est pas un impôt : la plateforme transmet les ventes au fisc.
+     */
+    object Dac7 {
+        const val SALES = 30
+        const val REVENUE_CENTS = 2000_00L
+        val PLATFORMS = listOf("Vinted", "eBay", "Leboncoin", "Depop", "Opla")
+        fun reached(sales: Int, revenueCents: Long) = sales >= SALES || revenueCents >= REVENUE_CENTS
+        /** Avancement vers le seuil, de 0 à 1 : le plus avancé des deux critères. */
+        fun progress(sales: Int, revenueCents: Long) =
+            maxOf(sales.toFloat() / SALES, revenueCents.toFloat() / REVENUE_CENTS).coerceIn(0f, 1f)
+    }
+
     // ---------- Bilan pour « Gagner plus » ----------
 
     data class Bilan(
@@ -168,7 +185,7 @@ object Echange {
         val monthly = months.sumOf { m -> dated.filter { YearMonth.from(it.first) == m }.sumOf { it.second.marge } } / 3
         val best = dated.filter { YearMonth.from(it.first) > YearMonth.from(today).minusMonths(12) }
             .groupBy { YearMonth.from(it.first) }.mapValues { (_, l) -> l.sumOf { it.second.prix } }.maxByOrNull { it.value }?.toPair()
-        val reached = byPlatform.keys.filter { p -> (byPlatform[p] ?: 0) >= 30 || (revenueByPlatform[p] ?: 0) > 2000_00 }
+        val reached = byPlatform.keys.filter { p -> Dac7.reached(byPlatform[p] ?: 0, revenueByPlatform[p] ?: 0) }
         val near = byPlatform.filter { (p, n) -> p !in reached && n >= 20 }.mapValues { (_, n) -> 30 - n }
         return Bilan(today.year, byPlatform, revenueByPlatform, year.sumOf { it.prix }, year.sumOf { it.marge }, monthly, best,
             reached.sorted(), near, a.stock)
