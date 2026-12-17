@@ -423,6 +423,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 "et sortent des budgets du foyer ; « Gagner plus » montre ta vraie marge.", style = MaterialTheme.typography.bodyMedium)
             Text("• Étal lit les virements de Vinted, eBay et Leboncoin arrivés sur tes comptes, et tes achats pour la revente. " +
                 "Aucune autre opération, aucun solde.", style = MaterialTheme.typography.bodyMedium)
+            Text("• Le centre de commandement d'Étal affiche ton montant sûr par jour et ton disponible jusqu'à la paie, arrondis à l'euro. " +
+                "Rien d'autre de tes comptes.", style = MaterialTheme.typography.bodyMedium)
             Text("Seule l'application Étal signée par sa clé y a accès. Tu peux couper l'échange dans Plus, Sécurité.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

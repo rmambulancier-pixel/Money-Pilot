@@ -3,7 +3,12 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.14.3**
+Version actuelle : **0.16.0**
+
+## Nouveautés de la v0.16.0
+
+- Centre de commandement d'Étal : MoneyPilot publie sa ligne (`content://app.moneypilot.resume/ligne`, contrat version 1 de `docs/centre-commandement.md` d'Étal), lisible par Étal seul (paquet et certificat vérifiés), en lecture seule : montant sûr par jour et disponible jusqu'à la fin de la période, arrondis à l'euro inférieur. Sans calcul possible, une ligne grise sans montant : échange avec Étal coupé, montants masqués, base fermée, aucun compte.
+- Widget compact 4 × 1 « MoneyPilot : compact », aligné sur ceux d'Étal et de MesHeures : fond Terre nuit, libellé sable, texte blanc, état coloré à droite.
 
 ## Nouveautés de la v0.14.3
 
