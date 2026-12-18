@@ -646,6 +646,8 @@ fun SecurityScreen(
     var etal by remember { mutableStateOf(settings.echangeEtal) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
+    val centreHere = remember { app.moneypilot.exchange.Signatures.trusted(ctx, app.moneypilot.domain.Echange.CENTRE_PACKAGE, app.moneypilot.domain.Echange.CENTRE_CERT_SHA256) }
+    var centre by remember { mutableStateOf(settings.lienCentre) }
     var delay by remember { mutableStateOf(settings.relockDelaySeconds) }
     var wipeStep by remember { mutableStateOf(0) }
     var wipeText by remember { mutableStateOf("") }
@@ -697,6 +699,14 @@ fun SecurityScreen(
                         "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })
+            }
+            if (centreHere || !centre) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lien avec Centre")
+                    Text("Centre lit ton montant sûr par jour et ton disponible, arrondis à l'euro, rien d'autre. Sur le téléphone seulement.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(centre, { centre = it; settings.lienCentre = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
             }
             HorizontalDivider()
             Text("Zone de danger", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)

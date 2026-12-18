@@ -16,6 +16,8 @@
         <!-- Étal (Vinted Assistant) : échange local de ventes et d'achats, si l'utilisateur l'active. -->
         <package android:name="fr.vintedassistant.mobile" />
         <provider android:authorities="fr.vintedassistant.mobile.echange" />
+        <!-- Centre : lecteur de la ligne résumé, prévenu quand elle change. -->
+        <package android:name="fr.centre.app" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
@@ -93,7 +95,7 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
-        <!-- Centre de commandement d'Étal (Coffre#28) : ligne « sûr par jour et disponible », lisible par Étal seul
+        <!-- Centre de commandement (Coffre#28) : ligne « sûr par jour et disponible », lisible par Étal et Centre seuls
              (paquet et certificat vérifiés dans le code), lecture seule, rien d'autre. -->
         <provider
             android:name=".exchange.ResumeProvider"

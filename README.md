@@ -3,7 +3,13 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.17.0**
+Version actuelle : **0.18.0**
+
+## Nouveautés de la v0.18.0
+
+- Centre (application du centre de commandement) peut lire la ligne résumé `content://app.moneypilot.resume/ligne`, comme Étal, qui reste autorisé : paquet `fr.centre.app` et certificat vérifiés, lecture seule, format inchangé (version 1), calcul toujours fait dans MoneyPilot.
+- Quand la ligne change (montant, ton, fin de période ; pas l'heure de calcul), MoneyPilot envoie à Centre seul la diffusion vide `fr.centre.app.action.REFRESH` pour qu'il la relise.
+- Plus, Sécurité : interrupteur « Lien avec Centre », actif par défaut ; coupé, Centre lit une ligne grise « lien avec Centre coupé ».
 
 ## Nouveautés de la v0.17.0
 

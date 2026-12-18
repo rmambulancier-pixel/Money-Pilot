@@ -21,6 +21,11 @@ import java.time.YearMonth
 object Echange {
     const val VERSION = 1
     const val AUTHORITY = "app.moneypilot.echange"
+    /** Centre, l'application du centre de commandement : lit la ligne résumé (content://app.moneypilot.resume/ligne). */
+    const val CENTRE_PACKAGE = "fr.centre.app"
+    const val CENTRE_CERT_SHA256 = "C67076FD165E1AE765CA0247A96CB2677C80CC564584C7105E153B48F1CADF49"
+    /** Diffusion envoyée à Centre seul quand la ligne change. */
+    const val CENTRE_REFRESH = "fr.centre.app.action.REFRESH"
     const val ETAL_PACKAGE = "fr.vintedassistant.mobile"
     const val ETAL_AUTHORITY = "fr.vintedassistant.mobile.echange"
     /** Certificat qui signe Étal (clé du dépôt Étal). */

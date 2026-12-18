@@ -15,7 +15,9 @@ import java.time.OffsetDateTime
  * Ligne MoneyPilot du centre de commandement d'Étal (Coffre#28), contrat version 1 de docs/centre-commandement.md
  * d'Étal : content://app.moneypilot.resume/ligne, un curseur d'une ligne, colonne `json`.
  *
- * Lisible uniquement par Étal (paquet et certificat vérifiés), en lecture seule. Ne publie que le montant sûr par jour
+ * Lisible uniquement par Étal et par Centre (paquet et certificat vérifiés), en lecture seule. Chaque lecteur a son
+ * interrupteur : échange avec Étal, lien avec Centre. Quand la ligne change, Centre est prévenu par une diffusion
+ * vide (fr.centre.app.action.REFRESH, réservée à son paquet) et vient la relire. Ne publie que le montant sûr par jour
  * et le disponible jusqu'à la fin de la période, arrondis à l'euro, ou un état gris sans montant : échange avec Étal
  * coupé, montants masqués, base fermée, aucun compte. Jamais un chiffre inventé ; le calcul reste dans MoneyPilot.
  */
@@ -24,14 +26,26 @@ class ResumeProvider : ContentProvider() {
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? {
         val ctx = context ?: return null
-        if (callingPackage != Echange.ETAL_PACKAGE || !Signatures.trusted(ctx, callingPackage, Echange.ETAL_CERT_SHA256)) {
-            throw SecurityException("Réservé à Étal")
-        }
+        val reader = reader(ctx, callingPackage) ?: throw SecurityException("Réservé à Étal et à Centre")
         if (uri.lastPathSegment != "ligne") return null
         val app = ctx.applicationContext as MoneyPilotApp
-        val ligne = if (!app.settings.echangeEtal) Resume.indisponible(Resume.Etat.DESACTIVE)
-            else kotlinx.coroutines.runBlocking { SafeNow.ligne(app) }
+        val ligne = when {
+            reader == Reader.ETAL && !app.settings.echangeEtal -> Resume.indisponible(Resume.Etat.DESACTIVE)
+            reader == Reader.CENTRE && !app.settings.lienCentre -> Resume.indisponible(Resume.Etat.DESACTIVE_CENTRE)
+            else -> kotlinx.coroutines.runBlocking { SafeNow.ligne(app) }
+        }
         return MatrixCursor(arrayOf("json")).apply { addRow(arrayOf(Resume.json(ligne, OffsetDateTime.now()))) }
+    }
+
+    enum class Reader { ETAL, CENTRE }
+
+    companion object {
+        /** Lecteur autorisé d'après le paquet appelant et son certificat, ou null. */
+        fun reader(ctx: android.content.Context, pkg: String?): Reader? = when (pkg) {
+            Echange.ETAL_PACKAGE -> Reader.ETAL.takeIf { Signatures.trusted(ctx, pkg, Echange.ETAL_CERT_SHA256) }
+            Echange.CENTRE_PACKAGE -> Reader.CENTRE.takeIf { Signatures.trusted(ctx, pkg, Echange.CENTRE_CERT_SHA256) }
+            else -> null
+        }
     }
 
     override fun getType(uri: Uri) = "application/json"
