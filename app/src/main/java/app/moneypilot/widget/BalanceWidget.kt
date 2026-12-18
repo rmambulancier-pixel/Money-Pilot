@@ -40,6 +40,8 @@ class BalanceWidget : AppWidgetProvider() {
             val ctx = context.applicationContext
             // Le widget compact suit les mêmes événements (synchro, paiement en direct, sortie de l'app, réglage).
             CompactWidget.refresh(ctx)
+            // Centre relit la ligne résumé si elle a changé.
+            scope.launch { runCatching { CentreNotifier.check(ctx as MoneyPilotApp) } }
             val manager = AppWidgetManager.getInstance(ctx)
             val ids = manager.getAppWidgetIds(ComponentName(ctx, BalanceWidget::class.java))
             if (ids.isEmpty()) return

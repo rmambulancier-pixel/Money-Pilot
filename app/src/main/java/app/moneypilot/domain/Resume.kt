@@ -29,6 +29,8 @@ object Resume {
         MASQUE("montants masqués"),
         /** Échange avec Étal coupé (Plus, Sécurité) : réponse au centre de commandement seulement. */
         DESACTIVE("lien avec Étal coupé"),
+        /** Lien avec Centre coupé (Plus, Sécurité) : réponse à Centre seulement. */
+        DESACTIVE_CENTRE("lien avec Centre coupé"),
     }
 
     data class Ligne(val principal: String, val statut: String, val ton: Ton)
@@ -66,6 +68,14 @@ object Resume {
             SafeToSpend.Mode.NOTHING -> Ligne("0${NBSP}€/j sûr · échéances au-dessus des comptes", maj, Ton.ROUGE)
         }
     }
+
+    private val HEURE = Regex("""(?: · )?\d{2}h\d{2}$""")
+
+    /**
+     * Ce qui compte pour dire que la ligne a changé : texte principal, ton et statut sans l'heure de calcul
+     * (sinon la ligne « changerait » à chaque minute).
+     */
+    fun cle(l: Ligne): String = "${l.principal}|${l.ton.json}|${l.statut.replace(HEURE, "")}"
 
     /** Document JSON du contrat version 1 (une ligne, colonne `json`). */
     fun json(l: Ligne, genere: OffsetDateTime): String = buildJsonObject {

@@ -210,6 +210,16 @@ class AppSettings(context: Context) {
         }.toMap()
         set(v) = prefs.edit().putString("margin_alerted", v.entries.joinToString(";") { "${it.key}=${it.value.name}" }).apply()
 
+    /** Lecture de la ligne résumé par Centre. Actif par défaut, coupable dans Plus, Sécurité. */
+    var lienCentre: Boolean
+        get() = prefs.getBoolean("lien_centre", true)
+        set(v) = prefs.edit().putBoolean("lien_centre", v).apply()
+
+    /** Clé de la dernière ligne signalée à Centre (Resume.cle), pour ne prévenir qu'en cas de changement. */
+    var centreLastKey: String
+        get() = prefs.getString("centre_last_key", "")!!
+        set(v) = prefs.edit().putString("centre_last_key", v).apply()
+
     /** Échange avec Étal (Vinted Assistant), activé par l'utilisateur. */
     var echangeEtal: Boolean
         get() = prefs.getBoolean("echange_etal", false)

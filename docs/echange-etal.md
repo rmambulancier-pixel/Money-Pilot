@@ -85,3 +85,19 @@ MoneyPilot :
 - ventes pas encore virées sur un compte (porte-monnaie de la plateforme, ou dépensées sur la plateforme) ;
 - achats de stock payés mais absents d'Étal, à enregistrer ;
 - commandes dont le montant débité diffère (change, frais).
+
+## Ligne résumé (Étal et Centre)
+
+`content://app.moneypilot.resume/ligne` : un curseur d'une ligne, colonne `json`, contrat version 1
+(`principal`, `statut`, `ton`, `genere`). Lecteurs autorisés, paquet et certificat SHA-256 vérifiés :
+
+- Étal, `fr.vintedassistant.mobile`, `2D2CCBDE97AEA0B61FBAB26C09CAFAA6878E9581A0FD1F90FA58382C625517D2`,
+  si l'échange avec Étal est actif ;
+- Centre, `fr.centre.app`, `C67076FD165E1AE765CA0247A96CB2677C80CC564584C7105E153B48F1CADF49`, si le lien avec
+  Centre est actif (par défaut).
+
+Quand la ligne change (texte principal, ton, statut sans l'heure de calcul), MoneyPilot envoie
+`sendBroadcast(Intent("fr.centre.app.action.REFRESH").setPackage("fr.centre.app"))`, sans aucune donnée, si Centre est
+installé avec le bon certificat. La vérification a lieu à chaque redessin des widgets : synchro bancaire, paiement en
+direct, sortie de l'app, changement de réglage, vérification toutes les 8 heures. Une base pas encore ouverte (après
+redémarrage) ne déclenche pas de diffusion.
