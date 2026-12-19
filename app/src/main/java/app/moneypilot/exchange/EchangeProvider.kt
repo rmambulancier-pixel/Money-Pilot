@@ -9,6 +9,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import app.moneypilot.MoneyPilotApp
 import app.moneypilot.domain.Echange
+import app.moneypilot.domain.Preuves
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
@@ -46,7 +47,7 @@ class EchangeProvider : ContentProvider() {
             // Contrat version 2 : preuves bancaires, journal des transmissions lu à partir du numéro [apres].
             val apres = uri.getQueryParameter("apres")?.toLongOrNull() ?: 0L
             val doc = kotlinx.coroutines.runBlocking { repo.echangeMouvements(apres, LocalDate.now().minusMonths(13).withDayOfMonth(1), now) }
-            cursor.addRow(arrayOf(Echange.json.encodeToString(app.moneypilot.domain.Preuves.Document.serializer(), doc), "ok"))
+            cursor.addRow(arrayOf(Echange.json.encodeToString(Preuves.Document.serializer(), doc), "ok"))
             return cursor
         }
         val depuis = uri.getQueryParameter("depuis")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
