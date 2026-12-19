@@ -156,3 +156,18 @@ data class LiveOpEntity(
     val raw: String,
     val parsed: Boolean,
 )
+
+/**
+ * Journal des transmissions à Étal (preuves bancaires, contrat version 2). Une ligne par événement, jamais modifiée ni
+ * effacée : [seq] croissant, [type] nouveau, correction ou retrait, [json] le mouvement transmis (null pour un retrait).
+ */
+@Entity(tableName = "etal_journal", indices = [Index("mouvement_id")])
+data class EtalJournalEntity(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    @ColumnInfo(name = "mouvement_id") val mouvementId: Long,
+    val type: String,
+    val remplace: Long? = null,
+    val json: String? = null,
+    val raison: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+)
