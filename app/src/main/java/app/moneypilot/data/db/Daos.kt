@@ -261,3 +261,19 @@ interface LiveOpDao {
     @Query("DELETE FROM live_ops")
     suspend fun deleteAll()
 }
+
+@Dao
+interface EtalJournalDao {
+    @Insert
+    suspend fun insert(e: EtalJournalEntity): Long
+
+    /** Dernier événement de chaque mouvement. */
+    @Query("SELECT * FROM etal_journal WHERE seq IN (SELECT MAX(seq) FROM etal_journal GROUP BY mouvement_id)")
+    suspend fun latest(): List<EtalJournalEntity>
+
+    @Query("SELECT * FROM etal_journal WHERE seq > :apres ORDER BY seq LIMIT :limit")
+    suspend fun after(apres: Long, limit: Int): List<EtalJournalEntity>
+
+    @Query("SELECT COALESCE(MAX(seq), 0) FROM etal_journal")
+    suspend fun lastSeq(): Long
+}

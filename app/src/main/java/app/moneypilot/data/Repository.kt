@@ -11,10 +11,13 @@ import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryRuleEntity
 import app.moneypilot.data.db.GoalEntity
 import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.EtalJournalEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
 import app.moneypilot.domain.Categorizer
+import app.moneypilot.domain.Echange
+import app.moneypilot.domain.Preuves
 import app.moneypilot.domain.Text
 import app.moneypilot.domain.TxKind
 import app.moneypilot.domain.importing.ImportPlanner
@@ -406,6 +409,33 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun echangeBanque(depuis: LocalDate, now: String): app.moneypilot.domain.Echange.Banque =
         app.moneypilot.domain.Echange.banque(db.transactions().getAll(), db.categories().getAll(), depuis, now)
+
+    /**
+     * Preuves bancaires pour Étal (contrat version 2) : met le journal à jour avec l'état actuel des mouvements des
+     * plateformes, puis renvoie les événements postérieurs à [apres] et les totaux de contrôle. Le journal n'est jamais
+     * réécrit : seules des lignes s'ajoutent.
+     */
+    suspend fun echangeMouvements(apres: Long, depuis: LocalDate, now: String): Preuves.Document = db.withTransaction {
+        val j = db.etalJournal()
+        val current = Preuves.current(db.transactions().getAll(), db.categories().getAll(), depuis)
+        val t = System.currentTimeMillis()
+        Preuves.plan(current, j.latest().map(::evenement), depuis).forEach { e ->
+            j.insert(EtalJournalEntity(
+                mouvementId = e.id, type = e.type, remplace = e.remplace, raison = e.raison, createdAt = t,
+                json = e.mouvement?.let { Echange.json.encodeToString(Preuves.Mouvement.serializer(), it) },
+            ))
+        }
+        val page = j.after(apres.coerceAtLeast(0), Preuves.PAGE + 1)
+        Preuves.Document(
+            genere = now, apres = apres, dernierSeq = j.lastSeq(), suite = page.size > Preuves.PAGE,
+            evenements = page.take(Preuves.PAGE).map(::evenement), totaux = Preuves.totaux(j.latest().map(::evenement)),
+        )
+    }
+
+    private fun evenement(e: EtalJournalEntity) = Preuves.Evenement(
+        seq = e.seq, type = e.type, id = e.mouvementId, remplace = e.remplace, raison = e.raison,
+        mouvement = e.json?.let { runCatching { Echange.json.decodeFromString(Preuves.Mouvement.serializer(), it) }.getOrNull() },
+    )
 
     /**
      * Paiements qui règlent une commande fournisseur ou une fourniture d'Étal : classés en « Achats pour la revente ».
