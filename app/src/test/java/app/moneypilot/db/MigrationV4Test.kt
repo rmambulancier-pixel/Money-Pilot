@@ -89,4 +89,26 @@ class MigrationV4Test {
         assertFalse(MigrationBackup.beforeOpen(dir))
         assertFalse(MigrationBackup.copyOf(dir).exists())
     }
+
+    @Test fun copieRateeNeLaissePasDeSauvegardeEtBloqueLaMigration() {
+        val dir = tmp.newFolder()
+        File(dir, AppDatabase.FILE_NAME).writeBytes(byteArrayOf(1, 2, 3))
+        File(dir, AppDatabase.FILE_NAME + "-wal").writeBytes(byteArrayOf(4))
+        // Destination du journal occupée par un dossier non vide : le renommage échoue.
+        File(MigrationBackup.copyOf(dir, "-wal"), "x").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(0)) }
+        val e = runCatching { MigrationBackup.beforeOpen(dir) }.exceptionOrNull()
+        assertTrue(e is java.io.IOException)
+        assertFalse("pas de copie principale : la copie n'est pas considérée comme faite", MigrationBackup.copyOf(dir).exists())
+        assertFalse(File(MigrationBackup.copyOf(dir).path + ".tmp").exists())
+        assertArrayEquals("base intacte", byteArrayOf(1, 2, 3), File(dir, AppDatabase.FILE_NAME).readBytes())
+    }
+
+    @Test fun copiePartielleDUneTentativePrecedenteRefaite() {
+        val dir = tmp.newFolder()
+        File(dir, AppDatabase.FILE_NAME).writeBytes(byteArrayOf(1, 2, 3))
+        File(MigrationBackup.copyOf(dir).path + ".tmp").writeBytes(byteArrayOf(1))   // reste d'un arrêt brutal
+        assertTrue(MigrationBackup.beforeOpen(dir))
+        assertArrayEquals(byteArrayOf(1, 2, 3), MigrationBackup.copyOf(dir).readBytes())
+        assertFalse(File(MigrationBackup.copyOf(dir).path + ".tmp").exists())
+    }
 }

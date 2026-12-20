@@ -425,9 +425,11 @@ class Repository(private val db: AppDatabase) {
                 json = e.mouvement?.let { Echange.json.encodeToString(Preuves.Mouvement.serializer(), it) },
             ))
         }
+        val last = j.lastSeq()
         val page = j.after(apres.coerceAtLeast(0), Preuves.PAGE + 1)
         Preuves.Document(
-            genere = now, apres = apres, dernierSeq = j.lastSeq(), suite = page.size > Preuves.PAGE,
+            genere = now, journal = j.firstCreatedAt()?.toString().orEmpty(), apres = apres, dernierSeq = last,
+            reprise = apres > last, suite = page.size > Preuves.PAGE,
             evenements = page.take(Preuves.PAGE).map(::evenement), totaux = Preuves.totaux(j.latest().map(::evenement)),
         )
     }

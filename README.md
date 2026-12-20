@@ -5,10 +5,12 @@ Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
 Version actuelle : **0.17.0**
 
-## Nouveautés de la prochaine version
+## Nouveautés de la v0.19.0
 
 - Preuve bancaire des virements des plateformes pour Étal (contrat version 2 de `docs/echange-etal.md`, `content://app.moneypilot.echange/mouvements`) : vente reçue, remboursement, annulation, frais, test de quelques centimes ou mouvement inconnu, avec niveau de confiance ; Vinted (Mangopay), eBay (eBay S.à r.l.), Depop, Opla, Leboncoin. Journal des transmissions : jamais deux fois « nouveau », corrections explicites, totaux de contrôle par plateforme et par mois. Ni solde, ni IBAN, ni opération sans rapport.
-- Base en version 4 (table `etal_journal` ajoutée, rien d'autre ne change) ; copie automatique de la base avant la migration.
+- Base en version 4 (table `etal_journal` ajoutée, rien d'autre ne change) ; copie automatique et atomique de la base avant la migration (`moneypilot.db.avant-v4`, jamais effacée) ; si la copie échoue, la base n'est pas migrée.
+- Identifiant de journal et indicateur de reprise : après une base effacée ou un nouveau téléphone, Étal sait qu'il doit tout relire.
+- Attention : une base passée en version 4 ne s'ouvre plus avec une version antérieure de MoneyPilot.
 
 ## Nouveautés de la v0.17.0
 

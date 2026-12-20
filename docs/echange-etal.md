@@ -74,7 +74,8 @@ et `etat`. Le document « banque » (version 1) reste servi tel quel : Étal peu
 
 ```json
 {
-  "version": 2, "app": "MoneyPilot", "genere": "2026-12-05T00:30:00+01:00", "apres": 0, "dernierSeq": 3, "suite": false,
+  "version": 2, "app": "MoneyPilot", "genere": "2026-12-05T00:30:00+01:00", "journal": "1764891000000", "apres": 0, "dernierSeq": 3,
+  "reprise": false, "suite": false,
   "evenements": [
     {"seq": 1, "type": "nouveau", "id": 1234, "mouvement": {"id": 1234, "date": "2026-12-03", "montant": 1250, "sens": "entree",
       "plateforme": "Vinted", "nature": "vente", "confiance": "haute", "libelle": "Mangopay Vinted"}},
@@ -95,6 +96,9 @@ Lecture :
 - `apres` : numéro du dernier événement déjà traité par Étal (0 la première fois). La réponse donne les événements
   suivants, 500 au plus, dans l'ordre ; `suite` vrai : relire avec `apres` = le dernier `seq` reçu. `dernierSeq` : dernier
   numéro du journal. Étal conserve le dernier `seq` traité.
+- `journal` : identifiant du journal (vide tant qu'il est vide). Étal le conserve avec le dernier `seq`. S'il change, ou
+  si `reprise` est vrai (`apres` plus grand que `dernierSeq`), les numéros ont recommencé (base effacée, réinstallation,
+  nouveau téléphone) : Étal oublie son dernier `seq`, relit depuis `apres=0` et refait son rapprochement.
 - Les champs inconnus sont à ignorer : le contrat pourra s'enrichir sans changer de version.
 
 Événements (journal des transmissions, à numéros croissants, jamais réécrit ni effacé) :

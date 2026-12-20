@@ -276,4 +276,8 @@ interface EtalJournalDao {
 
     @Query("SELECT COALESCE(MAX(seq), 0) FROM etal_journal")
     suspend fun lastSeq(): Long
+
+    /** Date de création du premier événement : identifie le journal (null s'il est vide). */
+    @Query("SELECT created_at FROM etal_journal ORDER BY seq LIMIT 1")
+    suspend fun firstCreatedAt(): Long?
 }

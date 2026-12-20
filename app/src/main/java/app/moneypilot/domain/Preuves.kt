@@ -57,8 +57,14 @@ object Preuves {
         val plateforme: String, val mois: String, val recu: Long, val ventes: Int, val mouvements: Int, val dernierId: Long, val dernierSeq: Long,
     )
 
+    /**
+     * [journal] : identifiant du journal (date de son premier événement, en millisecondes ; vide tant qu'il est vide).
+     * S'il change (base effacée, réinstallation, nouveau téléphone), les numéros ont recommencé : Étal relit depuis
+     * apres=0 et refait son rapprochement. [reprise] : vrai si [apres] dépasse le dernier numéro, même signification.
+     */
     @Serializable data class Document(
-        val version: Int = VERSION, val app: String = "MoneyPilot", val genere: String, val apres: Long, val dernierSeq: Long,
+        val version: Int = VERSION, val app: String = "MoneyPilot", val genere: String, val journal: String = "",
+        val apres: Long, val dernierSeq: Long, val reprise: Boolean = false,
         val suite: Boolean, val evenements: List<Evenement>, val totaux: List<Total>,
     )
 
