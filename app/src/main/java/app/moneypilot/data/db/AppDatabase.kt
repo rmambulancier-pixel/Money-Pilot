@@ -20,10 +20,13 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         CategoryRuleEntity::class,
         BankLinkEntity::class,
         LiveOpEntity::class,
+        EtalJournalEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class), AutoMigration(from = 2, to = 3)],
+    autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class), AutoMigration(from = 2, to = 3),
+        // 3 → 4 : ajout de la table etal_journal, rien d'autre ; copie de la base avant (MigrationBackup).
+        AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wallets(): WalletDao
@@ -35,6 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryRules(): CategoryRuleDao
     abstract fun bankLinks(): BankLinkDao
     abstract fun liveOps(): LiveOpDao
+    abstract fun etalJournal(): EtalJournalDao
 
     /** Migration 1 → 2 : colonnes et tables ajoutées par Room, puis marquage des catégories « besoin ». */
     class V1toV2 : AutoMigrationSpec {
@@ -64,11 +68,17 @@ abstract class AppDatabase : RoomDatabase() {
         fun open(context: Context, passphrase: ByteArray): AppDatabase {
             System.loadLibrary("sqlcipher")
             val factory = SupportOpenHelperFactory(passphrase)
-            return Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, FILE_NAME)
+            // Copie de la base telle quelle (toujours chiffrée) avant la migration vers la version 4.
+            MigrationBackup.beforeOpen(context)
+            val db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, FILE_NAME)
                 .openHelperFactory(factory)
                 .addCallback(SeedCallback)
                 // Les migrations futures seront écrites explicitement : jamais de destruction silencieuse.
                 .build()
+            // Ouverture immédiate : la migration s'exécute ici, et la copie n'est marquée faite qu'après sa réussite.
+            db.openHelper.writableDatabase
+            MigrationBackup.afterOpen(context)
+            return db
         }
     }
 

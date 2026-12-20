@@ -11,6 +11,13 @@ Version actuelle : **0.18.0**
 - Quand la ligne change (montant, ton, fin de période ; pas l'heure de calcul), MoneyPilot envoie à Centre seul la diffusion vide `fr.centre.app.action.REFRESH` pour qu'il la relise.
 - Plus, Sécurité : interrupteur « Lien avec Centre », actif par défaut ; coupé, Centre lit une ligne grise « lien avec Centre coupé ».
 
+## Nouveautés de la v0.19.0
+
+- Preuve bancaire des virements des plateformes pour Étal (contrat version 2 de `docs/echange-etal.md`, `content://app.moneypilot.echange/mouvements`) : vente reçue, remboursement, annulation, frais, test de quelques centimes ou mouvement inconnu, avec niveau de confiance ; Vinted (Mangopay), eBay (eBay S.à r.l.), Depop, Opla, Leboncoin. Journal des transmissions : jamais deux fois « nouveau », corrections explicites, totaux de contrôle par plateforme et par mois. Ni solde, ni IBAN, ni opération sans rapport.
+- Base en version 4 (table `etal_journal` ajoutée, rien d'autre ne change) ; copie automatique et atomique de la base avant la migration (`moneypilot.db.avant-v4`, jamais effacée) ; si la copie échoue, la base n'est pas migrée.
+- Identifiant de journal et indicateur de reprise : après une base effacée ou un nouveau téléphone, Étal sait qu'il doit tout relire.
+- Attention : une base passée en version 4 ne s'ouvre plus avec une version antérieure de MoneyPilot.
+
 ## Nouveautés de la v0.17.0
 
 - Boutique : bénéfice net toutes charges comprises, par vente, pour le mois et pour l'année, calculé sur les ventes reçues d'Étal (coût, frais, envoi non refacturé, emballage, cotisations, impôt). Vert au-dessus de 62 %, orange de 60 à 62 %, rouge sous 60 %.
