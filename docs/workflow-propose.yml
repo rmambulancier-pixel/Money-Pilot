@@ -1,0 +1,116 @@
+# PROPOSITION, inactive tant qu'elle n'est pas copiée dans .github/workflows/build-apk.yml après accord de Mickaël.
+# Changements par rapport au workflow actuel :
+#  1. Plus aucun déclenchement automatique (ni push sur main, ni pull request) : seulement à la main.
+#  2. Entrée obligatoire « tag » : doit valoir v + versionName (ex. v0.19.0) et ne pas exister encore.
+#  3. Tests unitaires facultatifs (déjà passés en local) : environ 3 minutes économisées par défaut.
+#  4. Durée maximale 20 minutes, une seule exécution à la fois, somme SHA-256 publiée avec l'APK.
+#  5. Clé : inchangée, lue uniquement dans les secrets, empreinte vérifiée comme aujourd'hui.
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la version, v + versionName (ex. v0.19.0)"
+        required: true
+      tests:
+        description: "Relancer les tests unitaires dans GitHub (déjà passés en local)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # publication de l'APK en Release
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Avant tout calcul coûteux : le tag doit correspondre à la version et ne pas exister.
+      - name: Vérifier le tag
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$TAG" != "v$VERSION" ]; then echo "::error::Tag $TAG différent de v$VERSION (versionName)."; exit 1; fi
+          if gh release view "$TAG" > /dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::Le tag $TAG existe déjà."; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # La clé de signature est OBLIGATOIRE : un APK signé avec une clé différente
+      # refuserait de s'installer par-dessus le précédent (et la désinstallation efface la base).
+      - name: Préparer et vérifier la clé de signature
+        env:
+          MP_KEYSTORE_BASE64: ${{ secrets.MP_KEYSTORE_BASE64 }}
+          MP_KEYSTORE_PASSWORD: ${{ secrets.MP_KEYSTORE_PASSWORD }}
+          MP_KEY_ALIAS: ${{ secrets.MP_KEY_ALIAS }}
+          MP_KEY_PASSWORD: ${{ secrets.MP_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for s in MP_KEYSTORE_BASE64 MP_KEYSTORE_PASSWORD MP_KEY_ALIAS MP_KEY_PASSWORD; do
+            if [ -z "${!s}" ]; then echo "::error::Secret $s absent. Voir README, section Signature."; missing=1; else echo "Secret $s : présent"; fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          # Retours à la ligne ou espaces collés par erreur : on les retire avant décodage.
+          if ! printf '%s' "$MP_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/moneypilot-release.jks" 2>/dev/null; then
+            echo "::error::MP_KEYSTORE_BASE64 n'est pas du base64 valide (contenu incomplet ?)."; exit 1
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/moneypilot-release.jks" -storepass "$MP_KEYSTORE_PASSWORD" -alias "$MP_KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Le magasin ne s'ouvre pas : mot de passe MP_KEYSTORE_PASSWORD ou alias MP_KEY_ALIAS incorrect."; exit 1
+          fi
+          FP=$(keytool -list -v -keystore "$RUNNER_TEMP/moneypilot-release.jks" -storepass "$MP_KEYSTORE_PASSWORD" -alias "$MP_KEY_ALIAS" 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: //')
+          echo "Empreinte du certificat : $FP"
+          if [ "$FP" != "C8:3F:22:9D:DE:F5:99:14:4F:F4:DB:1A:E2:85:BA:8E:01:15:21:6F:DC:84:63:ED:DB:97:0E:B0:21:AD:0C:C0" ]; then
+            echo "::error::Ce n'est pas la clé MoneyPilot attendue : les APK ne s'installeraient pas par-dessus la version actuelle."; exit 1
+          fi
+          echo "MP_KEYSTORE_FILE=$RUNNER_TEMP/moneypilot-release.jks" >> "$GITHUB_ENV"
+
+      - name: Tests unitaires
+        if: inputs.tests
+        run: ./gradlew testDebugUnitTest --console=plain
+
+      - name: Compiler l'APK signé
+        env:
+          MP_KEYSTORE_PASSWORD: ${{ secrets.MP_KEYSTORE_PASSWORD }}
+          MP_KEY_ALIAS: ${{ secrets.MP_KEY_ALIAS }}
+          MP_KEY_PASSWORD: ${{ secrets.MP_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --console=plain
+
+      - name: Vérifier la signature
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          $APKSIGNER verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256"
+
+      # Publication en Release plutôt qu'en artefact : les releases ne consomment pas
+      # le quota de stockage Actions du compte (partagé entre tous les dépôts).
+      - name: Publier l'APK (Release et tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "MoneyPilot-$VERSION.apk"
+          SUM=$(sha256sum "MoneyPilot-$VERSION.apk" | cut -d' ' -f1)
+          echo "SHA-256 de l'APK : $SUM" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" "MoneyPilot-$VERSION.apk" \
+            --title "MoneyPilot $VERSION" \
+            --notes "APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA. SHA-256 : $SUM" \
+            --target "$GITHUB_SHA"
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/moneypilot-release.jks"
