@@ -59,6 +59,16 @@ object Alerts {
                 "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer d'ici la prochaine paie (${Money.format(f.pendingExpenseCents)})",
                 "funds", f.pendingExpenseCents - available)
         }
+        // Prélèvement des 3 prochains jours sur un compte qui n'aura pas assez : un compte Revolut le rejetterait.
+        Echeancier.manques(wallets, txs, rules, today).forEach { m ->
+            val d = m.ligne.date
+            val quand = when (d) { today -> "aujourd'hui"; today.plusDays(1) -> "demain"; else -> "le ${d.dayOfMonth}/${d.monthValue}" }
+            val origine = if (m.ligne.source == Echeancier.Source.REPEREE) " (prélèvement habituel repéré)" else ""
+            out += Alert(Kind.FUNDS, Level.URGENT, "Il manquera ${Money.format(m.manqueCents)} sur ${m.walletName} $quand",
+                "${m.ligne.label.take(40)}$origine : ${Money.format(m.ligne.amountCents)}. Solde prévu avant : ${Money.format(m.soldeAvantCents)}.",
+                "${m.ligne.label} ${Money.format(m.ligne.amountCents)} $quand : il manquera ${Money.format(m.manqueCents)} sur ${m.walletName}",
+                "manque:${m.ligne.key}:${m.ligne.walletId}:$d", m.manqueCents)
+        }
         Insights.priceIncreases(txs, cats, today).filter { today.toEpochDay() - it.dateEpochDay <= 31 }.forEach {
             out += if (it.duplicate) Alert(Kind.DUPLICATE, Level.WATCH, "Deux prélèvements ${it.label.take(30)}",
                 "${Money.format(it.beforeCents)} et ${Money.format(it.afterCents)} en moins de 3 semaines : deux abonnements actifs ?",

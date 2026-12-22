@@ -3,7 +3,14 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.19.0**
+Version actuelle : **0.20.0**
+
+## Nouveautés de la v0.20.0 (MoneyPilot 1.0, lot A)
+
+- Échéances : nouvelle section « 31 prochains jours » sur les comptes courants, avec les échéances saisies et les prélèvements habituels repérés tout seuls dans l'historique (même libellé chaque mois, montant stable), un bouton pour en faire une échéance, et les retards de 5 jours au plus.
+- Alerte urgente, compte par compte, quand un prélèvement des 3 prochains jours trouvera le compte sans assez d'argent (un compte Revolut le rejetterait) ; une rentrée attendue ne compte qu'à partir du lendemain.
+- Socle : AGP 9.5, Gradle 9.6, Kotlin 2.5, Compose 2026.12, Room 2.8, SQLCipher 4.22 (compatibilité binaire vérifiée), compilation contre Android 17 (37.2), comportement Android inchangé (cible 35).
+- Compilation de l'APK signé uniquement à la main, avec le tag de la version.
 
 ## Nouveautés de la v0.19.0
 

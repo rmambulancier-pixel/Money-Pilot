@@ -686,7 +686,7 @@ fun SecurityScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Montants dans le widget")
-                    Text("Les widgets et le centre de commandement d'Étal ne sont pas protégés par le verrouillage : désactive pour masquer les montants",
+                    Text("Les widgets, Centre et Étal ne sont pas protégés par le verrouillage : désactive pour masquer les montants",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(widgetAmounts, { widgetAmounts = it; settings.widgetShowAmounts = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })

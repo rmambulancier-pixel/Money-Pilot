@@ -32,8 +32,8 @@ android {
         applicationId = "app.moneypilot"
         minSdk = 30
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.19.0"
+        versionCode = 44
+        versionName = "0.20.0"
     }
 
     signingConfigs {
