@@ -64,6 +64,11 @@ object Money {
         return "$sign$grouped,${rest.toString().padStart(2, '0')}$NBSP€"
     }
 
+    private val MONTANT = Regex("""[+\u2212-]?\d[\d \u00A0\u202F]*(?:,\d{2})?[ \u00A0\u202F]?€""")
+
+    /** Remplace les montants d'une phrase par « •••• € » : titres visibles sur l'écran verrouillé. */
+    fun masquer(s: String): String = MONTANT.replace(s, "••••$NBSP€")
+
     /** Valeur à pré-remplir dans un champ d'édition : "1234,56". */
     fun toInput(cents: Long): String {
         val abs = kotlin.math.abs(cents)

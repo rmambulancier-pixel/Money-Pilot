@@ -20,7 +20,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = android.app.Application::class)
 class V0180Test {
     private val nb = '\u00A0'
-    private fun ligne(statut: String) = Resume.Ligne("18${nb}€/j sûr · 420${nb}€ dispo", statut, Resume.Ton.NORMAL)
+    private val synchro = java.time.OffsetDateTime.parse("2026-12-18T12:30:00+01:00")
+    private fun ligne(statut: String = "tient au rythme habituel", principal: String = "18${nb}€/j sûr · 420${nb}€ jusqu'au 31 déc.",
+        ton: Resume.Ton = Resume.Ton.NORMAL, du: java.time.OffsetDateTime? = synchro) = Resume.Ligne(principal, statut, ton, du)
 
     @Test fun constantesDeCentre() {
         assertEquals("fr.centre.app", Echange.CENTRE_PACKAGE)
@@ -32,26 +34,38 @@ class V0180Test {
         assertNull(i.extras)                                                   // aucune donnée dans la diffusion
     }
 
-    @Test fun lHeureDeCalculNEstPasUnChangement() {
-        assertEquals(Resume.cle(ligne("jusqu'au 31/12 · 14h05")), Resume.cle(ligne("jusqu'au 31/12 · 18h40")))
-        assertEquals(Resume.cle(Resume.Ligne("a", "14h05", Resume.Ton.ROUGE)), Resume.cle(Resume.Ligne("a", "09h00", Resume.Ton.ROUGE)))
-        val last = Resume.cle(ligne("jusqu'au 31/12 · 14h05"))
-        assertFalse(CentreNotifier.changed(last, ligne("jusqu'au 31/12 · 19h00")))
-        assertTrue(CentreNotifier.changed(last, ligne("jusqu'au 30/12 · 19h00")))              // fin de période
-        assertTrue(CentreNotifier.changed(last, Resume.Ligne(ligne("").principal, "jusqu'au 31/12 · 19h00", Resume.Ton.ORANGE)))
-        assertTrue(CentreNotifier.changed(last, Resume.Ligne("17${nb}€/j sûr · 400${nb}€ dispo", "jusqu'au 31/12 · 19h00", Resume.Ton.NORMAL)))
+    /** Seuls le titre, le ton et la date des données valent un signal. */
+    @Test fun signalSeulementSiTitreTonOuDateDesDonnees() {
+        val last = Resume.cle(ligne())
+        assertFalse(CentreNotifier.changed(last, ligne()))
+        assertFalse(CentreNotifier.changed(last, ligne(statut = "à sec le 28/12 au rythme habituel")))
+        assertFalse(CentreNotifier.changed(last, ligne().copy(details = listOf(Resume.Detail("Échéance", "31 décembre")))))
+        assertTrue(CentreNotifier.changed(last, ligne(principal = "17${nb}€/j sûr · 400${nb}€ jusqu'au 31 déc.")))
+        assertTrue(CentreNotifier.changed(last, ligne(principal = "18${nb}€/j sûr · 420${nb}€ jusqu'au 30 déc.")))
+        assertTrue(CentreNotifier.changed(last, ligne(ton = Resume.Ton.ORANGE)))
+        assertTrue(CentreNotifier.changed(last, ligne(du = synchro.plusHours(8))))
+        assertTrue(CentreNotifier.changed(last, ligne(du = null)))
+    }
+
+    /** Le même état relu plus tard donne la même ligne : rien n'y dépend de l'heure de lecture. */
+    @Test fun ligneStableDUneLectureALAutre() {
+        val today = java.time.LocalDate.parse("2026-12-18")
+        val safe = app.moneypilot.domain.SafeToSpend.Result(app.moneypilot.domain.SafeToSpend.Mode.PER_DAY, 18_00, 252_00, 252_00, 252_00, 14, 0,
+            app.moneypilot.domain.PayCycle.NextPay(today.plusDays(14), false))
+        assertEquals(Resume.ligne(safe, today), Resume.ligne(safe, today))
+        assertFalse(Regex("""\d{1,2}h\d{2}|il y a""").containsMatchIn(Resume.ligne(safe, today).statut + Resume.ligne(safe, today).principal))
     }
 
     @Test fun premiereLigneEtCoupureSignalees() {
-        assertTrue(CentreNotifier.changed("", ligne("jusqu'au 31/12 · 14h05")))
+        assertTrue(CentreNotifier.changed("", ligne()))
         val coupe = Resume.indisponible(Resume.Etat.DESACTIVE_CENTRE)
         assertEquals("lien avec Centre coupé", coupe.principal)
         assertEquals(Resume.Ton.GRIS, coupe.ton)
-        assertTrue(CentreNotifier.changed(Resume.cle(ligne("jusqu'au 31/12 · 14h05")), coupe))
+        assertTrue(CentreNotifier.changed(Resume.cle(ligne()), coupe))
     }
 
     @Test fun baseFermeeNeDeclenchePasDeDiffusion() {
-        assertFalse(CentreNotifier.changed(Resume.cle(ligne("jusqu'au 31/12 · 14h05")), Resume.indisponible(Resume.Etat.INDISPONIBLE)))
+        assertFalse(CentreNotifier.changed(Resume.cle(ligne()), Resume.indisponible(Resume.Etat.INDISPONIBLE)))
     }
 
     @Test fun lecteursAutorises() {
@@ -65,9 +79,17 @@ class V0180Test {
         assertNull(ResumeProvider.reader(ctx, Echange.ETAL_PACKAGE))
     }
 
-    @Test fun formatInchange() {
-        val json = Resume.json(ligne("jusqu'au 31/12 · 14h05"), java.time.OffsetDateTime.parse("2026-12-18T19:50:00+01:00"))
-        assertTrue(json.startsWith("{\"version\":1,"))
+    @Test fun champsFacultatifsSelonLeLecteur() {
+        val l = ligne().copy(details = (1..12).map { Resume.Detail("Repère $it", "valeur", Resume.Ton.ORANGE) })
+        val genere = java.time.OffsetDateTime.parse("2026-12-18T19:50:00+01:00")
+        val etal = Resume.json(l, genere)
+        assertTrue(etal.startsWith("{\"version\":1,"))
+        assertTrue(etal.contains("\"donneesDu\":\"2026-12-18T12:30:00+01:00\""))
+        assertFalse(etal.contains("details"))
+        val centre = Resume.json(l, genere, avecDetails = true)
+        assertEquals(10, Regex("\"libelle\"").findAll(centre).count())
+        assertTrue(centre.contains("{\"libelle\":\"Repère 1\",\"valeur\":\"valeur\",\"ton\":\"orange\"}"))
+        assertFalse(Resume.json(ligne(du = null), genere, avecDetails = true).contains("donneesDu"))
         assertEquals(1, Resume.VERSION)
     }
 }

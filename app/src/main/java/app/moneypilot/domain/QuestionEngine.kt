@@ -29,14 +29,18 @@ class QuestionEngine(
     /** Période en cours (cycle de paie ou mois civil). */
     private val period: DateRange = PayCycle.calendar(YearMonth.from(today)),
     private val cycle: PayCycle.Config = PayCycle.Config(PayCycle.Mode.CALENDAR),
+    tableau: Tableau.Resultat? = null,
 ) {
+    /** Les mêmes chiffres que l'accueil ; recalculés ici seulement s'ils ne sont pas fournis. */
+    private val tableau by lazy { tableau ?: Tableau.calculer(wallets, txs, rules, categories, cycle, today) }
+
     data class Answer(val text: String, val understood: Boolean)
 
-    enum class Intent { SPENT, EARNED, BUDGET_LEFT, LEFT_TO_LIVE, BALANCE, SAFE_PER_DAY, TOP, UPCOMING, COMPARE, SAVINGS_RATE }
+    enum class Intent { SPENT, EARNED, BUDGET_LEFT, LEFT_TO_LIVE, BALANCE, SAFE_PER_DAY, TOP, UPCOMING, COMPARE, SAVINGS_RATE, HOLDS, WEEK_LEFT }
 
     companion object {
         private val QUESTION_START = Regex(
-            "^(combien|quel|quelle|quels|quelles|est-ce|est ce|reste|solde|où|ou part|ou va|mes|mon|ma|bilan|résumé|resume|qu'est-ce|qu est ce|prochaines?|compare|comparaison|taux)\\b",
+            "^(combien|quel|quelle|quels|quelles|est-ce|est ce|ça tient|ca tient|jusqu'à quand|jusqu'a quand|reste|solde|où|ou part|ou va|mes|mon|ma|bilan|résumé|resume|qu'est-ce|qu est ce|prochaines?|compare|comparaison|taux)\\b",
             RegexOption.IGNORE_CASE,
         )
 
@@ -47,6 +51,8 @@ class QuestionEngine(
         }
 
         val EXAMPLES = listOf(
+            "Est-ce que ça tient jusqu'à la paie ?",
+            "Il reste combien cette semaine ?",
             "Combien j'ai dépensé ce mois ?",
             "Combien en alimentation le mois dernier ?",
             "Il me reste combien en budget loisirs ?",
@@ -71,6 +77,8 @@ class QuestionEngine(
             Intent.BUDGET_LEFT -> budgetLeft(category)
             Intent.LEFT_TO_LIVE -> leftToLive()
             Intent.SAFE_PER_DAY -> safePerDay()
+            Intent.HOLDS -> Answer(Rythme.phrase(tableau.situation) ?: "Il me faut au moins ${Rythme.SEMAINES_MIN} semaines de dépenses pour connaître le rythme du foyer.", true)
+            Intent.WEEK_LEFT -> Answer(Rythme.phraseSemaine(tableau.situation), true)
             Intent.BALANCE -> balance(q)
             Intent.TOP -> top(range)
             Intent.UPCOMING -> upcoming()
@@ -82,7 +90,9 @@ class QuestionEngine(
     private fun has(q: String, vararg words: String) = words.any { q.contains(" $it ") || q.contains(" $it") }
 
     private fun detectIntent(q: String): Intent? = when {
+        has(q, "TIENT", "TENIR", "TIENDRA", "TIENDRONS", "JUSQU A QUAND") -> Intent.HOLDS
         has(q, "PAR JOUR", "QUOTIDIEN") -> Intent.SAFE_PER_DAY
+        has(q, "ENVELOPPE") || (has(q, "RESTE") && has(q, "SEMAINE") && !has(q, "BUDGET") && detectCategory(q) == null) -> Intent.WEEK_LEFT
         has(q, "RESTE A VIVRE") -> Intent.LEFT_TO_LIVE
         has(q, "BUDGET") -> Intent.BUDGET_LEFT
         has(q, "TAUX D EPARGNE", "EPARGNE CE", "J AI EPARGNE", "J AI ECONOMISE", "ECONOMISE") -> Intent.SAVINGS_RATE
@@ -167,16 +177,18 @@ class QuestionEngine(
     }
 
     private fun leftToLive(): Answer {
-        val f = FinanceEngine.forecast(txs, rules, period, today)
-        return Answer(
-            "Reste à vivre constaté : ${Money.format(f.realCents)}. En comptant les échéances restantes du mois " +
-                "(${Money.format(f.pendingExpenseCents)} à payer, ${Money.format(f.pendingIncomeCents)} à recevoir) : ${Money.format(f.projectedCents)}.",
-            true,
-        )
+        val s = tableau.situation
+        if (s.tresorerieCents <= 0) return Answer("Rien de sûr : ${Money.format(tableau.safe.billsCents)} de prélèvements à venir pour " +
+            "${Money.format(tableau.disponibleCents)} sur les comptes.", true)
+        val reserve = s.tresorerieCents - s.resteCents
+        val detail = listOfNotNull("${Money.format(tableau.disponibleCents)} sur les comptes",
+            if (tableau.safe.billsCents > 0) "${Money.format(tableau.safe.billsCents)} de prélèvements à venir déduits" else null,
+            if (reserve > 0) "${Money.format(reserve)} de réserve gardés" else null).joinToString(", ")
+        return Answer("Il reste ${Money.format(s.resteCents)} pour vivre jusqu'au ${PayCycle.short(s.fin)}, soit ${Money.format(s.parJourCents)} par jour : $detail.", true)
     }
 
     private fun safePerDay(): Answer {
-        val s = SafeToSpend.compute(wallets, txs, rules, period, today, cycle, cats = categories)
+        val s = tableau.safe
         return when (s.mode) {
             SafeToSpend.Mode.PER_DAY -> Answer("Tu peux dépenser environ ${Money.format(s.shownCents)} par jour pendant les ${s.daysLeft} jours restants " +
                 "(${Money.format(s.totalCents)} au total, échéances déduites).", true)

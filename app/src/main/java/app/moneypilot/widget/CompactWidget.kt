@@ -17,9 +17,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Widget compact 4 × 1 (Coffre#28), aligné sur les compacts d'Étal et de MesHeures : fond Terre nuit, libellé sable,
- * texte blanc. Même ligne que celle publiée pour le centre de commandement d'Étal : sûr par jour et disponible jusqu'à
- * la fin de la période, ou un état gris sans montant. Calculé sur le téléphone, aucune connexion.
+ * Widget compact 4 × 1 (Coffre#28), aux couleurs des compacts d'Étal et de MesHeures : fond Terre nuit, libellé sable,
+ * texte blanc. Même ligne que celle publiée pour Centre et Étal : sûr par jour et disponible avec leur échéance, ou un
+ * état gris sans montant. Le statut est en haut à droite, le titre prend toute la largeur. Calculé sur le téléphone.
  */
 class CompactWidget : AppWidgetProvider() {
 
@@ -60,7 +60,7 @@ class CompactWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.mc_main, l.principal)
             // Le texte principal reste blanc, sauf état sans montant (gris) ; l'état coloré passe par le statut.
             views.setTextColor(R.id.mc_main, if (l.ton == Resume.Ton.GRIS) color(Resume.Ton.GRIS) else color(Resume.Ton.NORMAL))
-            views.setTextViewText(R.id.mc_status, l.statut)
+            views.setTextViewText(R.id.mc_status, l.statut.ifBlank { l.donneesDu?.let { "données du ${it.dayOfMonth}/%02d à %02dh%02d".format(it.monthValue, it.hour, it.minute) } ?: "" })
             views.setTextColor(R.id.mc_status, if (l.ton == Resume.Ton.NORMAL) 0xFFE8C9A0.toInt() else color(l.ton))
             manager.updateAppWidget(ids, views)
         }

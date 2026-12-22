@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneypilot.domain.Money
 import app.moneypilot.domain.PayCycle
 import app.moneypilot.domain.PlanDuMois
+import app.moneypilot.domain.Rythme
 import app.moneypilot.domain.SalaireAttendu
 import app.moneypilot.domain.SavingsPilot
 import app.moneypilot.ui.MainViewModel
@@ -49,7 +50,6 @@ import java.time.LocalDate
 fun PlanScreen(vm: MainViewModel) {
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
-    val rules by vm.rules.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
     val cycle by vm.cycle.collectAsStateWithLifecycle()
     val paie by vm.mesHeures.collectAsStateWithLifecycle()
@@ -70,13 +70,15 @@ fun PlanScreen(vm: MainViewModel) {
     val versements = remember(txs, cats, paieDate) { paieDate?.let { PlanDuMois.versementsPaie(txs, cats, it) }.orEmpty() }
     val paieCents = versements.sumOf { it.amountCents }.takeIf { it > 0 } ?: pilote?.paydayCents ?: dernier?.amountCents ?: 0L
     val prochaine = remember(cycle, paieDate) { paieDate?.let { PlanDuMois.prochainePaie(PayCycle.nextPay(cycle, today), it, today) } }
-    var exclus by remember { mutableStateOf(vm.settings?.echeancierExclus.orEmpty()) }
-    val base = remember(wallets, txs, rules, cats, prochaine, exclus, paieCents) {
-        if (paieDate == null || prochaine == null) null
-        else PlanDuMois.proposer(wallets, txs, rules, today, paieDate, paieCents, prochaine, 0, cats, exclus)
-    }
-    var epargne by remember(base, pilote) { mutableStateOf(base?.let { PlanDuMois.epargneProposee(pilote, it) } ?: 0L) }
-    val p = base?.copy(epargneCents = epargne)
+    // Les chiffres viennent du tableau commun à l'accueil. D'abord sans épargne : ce qu'il resterait en vivant au rythme
+    // habituel borne l'épargne proposée. Puis avec l'épargne choisie.
+    val sansEpargne by remember { vm.tableauAvec(0) }.collectAsStateWithLifecycle(null)
+    var choisie by remember { mutableStateOf<Long?>(null) }
+    val base = sansEpargne?.let { t -> if (paieDate == null || prochaine == null) null else PlanDuMois.proposer(t, paieDate, paieCents, prochaine) }
+    val epargne = choisie ?: base?.let { PlanDuMois.epargneProposee(pilote, it, sansEpargne?.situation) } ?: 0L
+    val avecEpargne by remember(epargne) { vm.tableauAvec(epargne) }.collectAsStateWithLifecycle(null)
+    val p = avecEpargne?.let { t -> if (paieDate == null || prochaine == null) null else PlanDuMois.proposer(t, paieDate, paieCents, prochaine) }
+    val tableau by vm.tableau.collectAsStateWithLifecycle()
     val enCours = valide?.takeIf { PlanDuMois.actif(it, today) && it.paie == paieDate?.toString() }
     val suivi = remember(enCours, wallets, txs) { enCours?.let { PlanDuMois.suivre(it, wallets, txs, today) } }
     val comparaisons = remember(paie, txs, cats) { paie?.let { SalaireAttendu.comparer(it, txs, cats, today) }.orEmpty() }
@@ -88,28 +90,28 @@ fun PlanScreen(vm: MainViewModel) {
                 item {
                     MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                         val ratio = if (enCours.vieCouranteCents > 0) (suivi.depenseCents.toFloat() / enCours.vieCouranteCents).coerceIn(0f, 1f) else 1f
-                        Text(if (suivi.depasse) "Vie courante dépassée de ${Money.format(-suivi.resteCents)}"
-                            else "Il reste ${Money.format(suivi.resteCents)} pour la vie courante",
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            color = if (suivi.depasse) expenseColor() else MaterialTheme.colorScheme.onSurface)
+                        tableau?.situation?.let { r ->
+                            Text("Il reste ${Money.format(r.resteCents)} pour vivre, soit ${Money.format(r.parJourCents)} par jour",
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = verdictColor(r.verdict))
+                        }
                         LinearProgressIndicator(progress = { ratio }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             color = if (suivi.depasse) expenseColor() else incomeColor())
-                        Text("${Money.format(suivi.depenseCents)} dépensés sur ${Money.format(enCours.vieCouranteCents)} prévus, " +
-                            "soit ${Money.format(suivi.parJourCents)} par jour sur ${suivi.jours} jour${if (suivi.jours > 1) "s" else ""}.",
-                            style = MaterialTheme.typography.bodyMedium)
+                        Text("Vie courante depuis le plan : ${Money.format(suivi.depenseCents)} dépensés sur ${Money.format(enCours.vieCouranteCents)} prévus" +
+                            (if (suivi.depasse) ", dépassée de ${Money.format(-suivi.resteCents)}." else "."), style = MaterialTheme.typography.bodyMedium)
+                        tableau?.situation?.let { r -> Rythme.phrase(r)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) } }
                         Text("Épargne : ${Money.format(suivi.epargneFaiteCents)} versés sur ${Money.format(enCours.epargneCents)} prévus.",
                             style = MaterialTheme.typography.bodyMedium)
                         Text("Prélèvements du plan et virements ne comptent pas dans la vie courante.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { vm.settings?.planDuMois = ""; valide = null }) { Text("Refaire le plan") }
+                        TextButton(onClick = { vm.settings?.planDuMois = ""; valide = null; choisie = null; vm.reglagesModifies() }) { Text("Refaire le plan") }
                     }
                 }
-            } else if (p == null) {
+            } else if (paieDate == null) {
                 item {
                     Text("Aucun salaire reçu ces 35 derniers jours : le plan se pose dès que la paie arrive sur un compte courant.",
                         Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else {
+            } else if (p != null) {
                 item {
                     val debut = versements.firstOrNull()?.let { LocalDate.ofEpochDay(it.dateEpochDay) }
                     SectionTitle(if (debut != null && versements.size > 1)
@@ -118,30 +120,34 @@ fun PlanScreen(vm: MainViewModel) {
                 }
                 item {
                     MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                        Ligne("Sur tes comptes courants", p.disponibleCents)
-                        if (p.rentreesCents > 0) Ligne("Rentrées attendues d'ici la prochaine paie", p.rentreesCents)
-                        Ligne("Prélèvements d'ici le ${p.prochainePaie.dayOfMonth}/${p.prochainePaie.monthValue}", -p.chargesCents)
-                        Ligne("Épargne", -p.epargneCents)
+                        LignesDuReste(p)
+                        if (p.epargneCents == 0L) Ligne("Épargne", 0)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { epargne = (epargne - PlanDuMois.PAS_CENTS).coerceAtLeast(0) }) { Text("− 10 €") }
+                            OutlinedButton(enabled = epargne > 0, onClick = { choisie = (epargne - PlanDuMois.PAS_CENTS).coerceAtLeast(0) }) { Text("− 10 €") }
                             OutlinedButton(enabled = epargne + PlanDuMois.PAS_CENTS <= p.epargneMaxCents,
-                                onClick = { epargne += PlanDuMois.PAS_CENTS }) { Text("+ 10 €") }
+                                onClick = { choisie = epargne + PlanDuMois.PAS_CENTS }) { Text("+ 10 €") }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(if (p.deficit) "Il manque ${Money.format(-p.vieCouranteCents)} pour tenir jusqu'à la paie"
+                        // La couleur vient du verdict : un montant positif mais intenable n'est pas une bonne nouvelle.
+                        Text(if (p.deficit) "Il manque ${Money.format(-p.vieCouranteCents)} pour les prélèvements à venir"
                             else "Vie courante : ${Money.format(p.vieCouranteCents)}, soit ${Money.format(p.parJourCents(today))} par jour",
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            color = if (p.deficit) expenseColor() else incomeColor())
-                        pilote?.let {
-                            Text("Épargne proposée : celle qui garde tes comptes au-dessus de ${Money.format(SavingsPilot.BUFFER_CENTS)} au point bas prévu.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                            color = if (p.deficit) expenseColor() else verdictColor(avecEpargne?.situation?.verdict))
+                        avecEpargne?.situation?.let { r -> Rythme.phrase(r)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+                        if (choisie == null && epargne > 0) Text("Épargne proposée : celle qui garde tes comptes au-dessus de ${Money.format(SavingsPilot.BUFFER_CENTS)} au point bas prévu, " +
+                            "sans toucher à ce qu'il faut pour vivre au rythme habituel.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val repere = avecEpargne?.nonComptees.orEmpty()
+                        if (repere.isNotEmpty()) Text("Pas compté, faute de date sûre : " + repere.take(3).joinToString(", ") {
+                            "${app.moneypilot.domain.Text.prettyLabel(it.label).take(24)} ${Money.formatWhole(-it.amountCents)}" } + ".",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 val v = PlanDuMois.valider(p, today)
                                 vm.settings?.planDuMois = PlanDuMois.encode(v)
                                 vm.settings?.savingsPilotDone = java.time.YearMonth.from(today).toString()
                                 valide = v
+                                vm.reglagesModifies()
                                 vm.toast("Plan du mois enregistré")
                             }) { Text("Valider le plan") }
                             if (p.epargneCents > 0) OutlinedButton(onClick = {
@@ -160,8 +166,8 @@ fun PlanScreen(vm: MainViewModel) {
                                     style = MaterialTheme.typography.bodyMedium)
                                 Text(Money.format(-c.amountCents, signed = true), color = expenseColor())
                                 if (c.source == app.moneypilot.domain.Echeancier.Source.REPEREE) TextButton(onClick = {
-                                    exclus = exclus + app.moneypilot.domain.Echeancier.exclusion(c.key, c.walletId)
-                                    vm.settings?.echeancierExclus = exclus
+                                    vm.settings?.let { it.echeancierExclus = it.echeancierExclus + app.moneypilot.domain.Echeancier.exclusion(c.key, c.walletId) }
+                                    vm.reglagesModifies()
                                 }) { Text("Ignorer") }
                             }
                         }
@@ -196,7 +202,7 @@ fun PlanScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun Ligne(label: String, cents: Long) {
+internal fun Ligne(label: String, cents: Long) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(Money.format(cents, signed = cents < 0), color = if (cents < 0) expenseColor() else MaterialTheme.colorScheme.onSurface)

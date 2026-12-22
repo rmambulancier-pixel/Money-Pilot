@@ -150,9 +150,9 @@ class SmartFeaturesTest {
 
     @Test fun budget_reste_a_vivre_par_jour() {
         assertTrue(engine.answer("Il me reste combien en budget alimentation ?").text.contains("74,50"))
-        // réel : 2100 − 810,50 = 1289,50 ; prévu : − Netflix 13,99 = 1275,51
+        // Revenus du mois 2100 − 810,50 − Netflix 13,99 = 1275,51 ; le reste des comptes (870 €) est une réserve, gardée.
         val r = engine.answer("Quel est mon reste à vivre ?").text
-        assertTrue(r, r.contains("1 289,50") && r.contains("1 275,51"))
+        assertTrue(r, r.contains("1 275,51") && r.contains("13,99") && r.contains("870,00"))
         // 17 jours restants (14 → 30 inclus) : 127551 / 17 = 7503
         assertTrue(engine.answer("Combien je peux dépenser par jour ?").text.contains("75,03"))
     }

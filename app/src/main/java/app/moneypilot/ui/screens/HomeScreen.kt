@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TrendingDown
@@ -185,9 +186,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     val forecasts = rememberForecasts(vm)
     val household = forecasts.householdOrSingle()
     val pilot = remember(wallets, txs, forecasts) { app.moneypilot.domain.SavingsPilot.suggest(wallets, txs, household, today) }
-    var pilotDone by remember { mutableStateOf(settings.savingsPilotDone) }
     val balances = remember(wallets, txs) { FinanceEngine.balances(wallets, txs) }
-    val available = remember(wallets, txs) { FinanceEngine.availableBalance(wallets, txs) }
     val total = remember(wallets, txs) { FinanceEngine.totalBalance(wallets, txs) }
     val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, today) }
     val upcoming = remember(rules, txs) { FinanceEngine.upcoming(rules, txs, today, hideMissed = true) }
@@ -212,11 +211,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     var mergeAsk by remember { mutableStateOf<app.moneypilot.domain.WalletMerge.Suggestion?>(null) }
     var setupSavings by remember { mutableStateOf(false) }
 
-    // Les paiements pas encore comptabilisés sont déjà dépensés : on les retire du montant sûr.
+    // Les paiements pas encore comptabilisés sont déjà dépensés : le tableau les retire du montant sûr.
     val notYet = waiting.sumOf { it.amountCents } + liveUncovered.sumOf { it.amountCents }
-    val safe = remember(wallets, txs, rules, period, cycleCfg, liveUncovered, waiting, cats) {
-        app.moneypilot.domain.SafeToSpend.compute(wallets, txs, rules, period, today, cycleCfg, liveUncovered.sumOf { it.amountCents }, waiting.sumOf { it.amountCents }, cats)
-    }
+    val tableau by vm.tableau.collectAsStateWithLifecycle()
 
     app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -249,8 +246,9 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
         }
         if (!hasData) item { EmptyHome(bankConfigured, onBank = { vm.push(Route.Bank) }, onImport = { vm.push(Route.Import) }) }
 
-        if (hasData) item {
-            HeroCard(period, today, safe, notYet != 0L, available, onClick = { vm.push(Route.Cycle) })
+        tableau?.takeIf { hasData }?.let { t ->
+            item { HeroCard(t, today, notYet != 0L) { vm.push(Route.Foyer) } }
+            item { SemaineCard(t.situation, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { vm.push(Route.Foyer) } }
         }
 
         // ---- À voir : une tuile par sujet, un chiffre et deux lignes au plus ----
@@ -270,10 +268,10 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 "${waiting.size + liveUncovered.size} paiement${if (waiting.size + liveUncovered.size > 1) "s" else ""} pas encore passé${if (waiting.size + liveUncovered.size > 1) "s" else ""}") { sheet = "notyet" })
             // Plan du mois : invitation le jour de la paie, puis suivi de la vie courante jusqu'à la prochaine paie.
             val planValide = app.moneypilot.domain.PlanDuMois.decode(settings.planDuMois)
-            if (app.moneypilot.domain.PlanDuMois.actif(planValide, today)) {
-                val s = app.moneypilot.domain.PlanDuMois.suivre(planValide!!, wallets, txs, today)
-                add(TileData(Icons.Rounded.Savings, if (s.depasse) Color(0xFFEF5350) else Color(0xFF26A69A), Money.formatWhole(s.resteCents),
-                    "vie courante restante, ${Money.formatWhole(s.parJourCents)} par jour") { vm.push(Route.Plan) })
+            val s = tableau?.situation
+            if (s != null && app.moneypilot.domain.PlanDuMois.actif(planValide, today)) {
+                add(TileData(Icons.Rounded.Savings, if (s.verdict == app.moneypilot.domain.Rythme.Verdict.NE_TIENT_PAS) Color(0xFFEF5350) else Color(0xFF26A69A),
+                    app.moneypilot.domain.Resume.euros(s.resteCents), "du plan pour vivre, ${app.moneypilot.domain.Resume.euros(s.parJourCents)} par jour") { vm.push(Route.Plan) })
             } else if (pilot != null && planValide?.paie != pilot.paydayDate.toString())
                 add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), Money.formatWhole(pilot.paydayCents), "paie reçue : pose ton plan du mois") { vm.push(Route.Plan) })
             else add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), "Plan", "du mois : vie courante, salaire attendu") { vm.push(Route.Plan) })
@@ -331,6 +329,8 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             if (bankConfigured && links.isNotEmpty() && !app.moneypilot.widget.LiveNotificationService.isEnabled(ctx) && liveOps.isEmpty())
                 add(TodoData(Icons.Rounded.NotificationsActive, Color(0xFF8E7CFF), "Activer les paiements en direct", "Solde à la seconde, grâce aux notifications Revolut") { vm.push(Route.LiveOps) })
             if (!bankConfigured && hasData) add(TodoData(MpIcons.Bank, Color(0xFF4F8DFF), "Relier mes comptes bancaires", "Synchronisation automatique, accès en lecture seule") { vm.push(Route.Bank) })
+            if (!settings.foyer.renseigne) add(TodoData(Icons.Rounded.FamilyRestroom, Color(0xFF4F8DFF), "Décrire ton foyer",
+                "Adultes, enfants, animaux") { vm.push(Route.Foyer) })
             if (etalHere && !etalOn) add(TodoData(Icons.Rounded.Storefront, Color(0xFF00897B), "Relier Étal",
                 "Ventes, marge et achats de stock, sans rien saisir") { sheet = "etal" })
         }
@@ -430,7 +430,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 "et sortent des budgets du foyer ; « Gagner plus » montre ta vraie marge.", style = MaterialTheme.typography.bodyMedium)
             Text("• Étal lit les virements de Vinted, eBay et Leboncoin arrivés sur tes comptes, et tes achats pour la revente. " +
                 "Aucune autre opération, aucun solde.", style = MaterialTheme.typography.bodyMedium)
-            Text("• Le centre de commandement d'Étal affiche ton montant sûr par jour et ton disponible jusqu'à la paie, arrondis à l'euro. " +
+            Text("• Étal affiche ton montant sûr par jour et ton disponible jusqu'à la paie, arrondis à l'euro. " +
                 "Rien d'autre de tes comptes.", style = MaterialTheme.typography.bodyMedium)
             Text("Seule l'application Étal signée par sa clé y a accès. Tu peux couper l'échange dans Plus, Sécurité.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -439,25 +439,6 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                 androidx.compose.material3.Button(onClick = {
                     settings.echangeEtal = true; etalOn = true; sheet = null; vm.refreshEtal()
                 }) { Text("Relier") }
-            }
-        }
-    }
-    if (sheet == "pilot" && pilot != null) ModalBottomSheet(onDismissRequest = { sheet = null }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Illustration(R.drawable.ill_piggy, 110.dp)
-            Text("Mets ${Money.format(pilot.amountCents)} de côté", style = MaterialTheme.typography.titleLarge)
-            Text("Ta paie est arrivée (${Money.format(pilot.paydayCents)}). Même après ce virement, tes comptes courants ne descendraient pas sous " +
-                "${Money.format(pilot.lowestCents - pilot.amountCents)} (point bas prévu le ${pilot.lowestDate.dayOfMonth}/${pilot.lowestDate.monthValue}).",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.Button(onClick = {
-                    val i = ctx.packageManager.getLaunchIntentForPackage(app.moneypilot.domain.LiveOps.REVOLUT_PACKAGE)
-                    if (i != null) ctx.startActivity(i) else vm.toast("Application Revolut introuvable")
-                }) { Text("Ouvrir Revolut") }
-                androidx.compose.material3.OutlinedButton(onClick = {
-                    settings.savingsPilotDone = YearMonth.from(today).toString(); pilotDone = settings.savingsPilotDone; sheet = null
-                }) { Text("C'est fait") }
             }
         }
     }
@@ -531,8 +512,9 @@ private fun EmptyHome(bank: Boolean, onBank: () -> Unit, onImport: () -> Unit) {
  * ou quand elle est en retard, le total à tenir jusqu'à son arrivée (et pas 1 250 € « par jour »).
  */
 @Composable
-private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.domain.SafeToSpend.Result, withPending: Boolean,
-    available: Long, onClick: () -> Unit) {
+private fun HeroCard(t: app.moneypilot.domain.Tableau.Resultat, today: LocalDate, withPending: Boolean, onClick: () -> Unit) {
+    val safe = t.safe
+    val period = t.period
     val dark = isDarkUi()
     val brush = Brush.linearGradient(
         if (dark) listOf(app.moneypilot.ui.theme.HeroStartDark, app.moneypilot.ui.theme.HeroEndDark)
@@ -569,21 +551,23 @@ private fun HeroCard(period: DateRange, today: LocalDate, safe: app.moneypilot.d
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(white.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Reste à vivre", style = MaterialTheme.typography.labelMedium, color = soft)
-                    Text(Money.format(safe.budgetCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
+                    Text("Reste pour vivre", style = MaterialTheme.typography.labelMedium, color = soft)
+                    Text(Money.format(t.situation.resteCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
                 }
                 Box(Modifier.width(1.dp).height(34.dp).background(white.copy(alpha = 0.3f)).align(Alignment.CenterVertically))
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text("Sur les comptes", style = MaterialTheme.typography.labelMedium, color = soft)
-                    Text(Money.format(available), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
+                    Text(Money.format(t.disponibleCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
                 }
             }
             val notes = listOfNotNull(
+                if (safe.mode != SafeToSpend.Mode.RESERVE && safe.budgetCents <= 0 && t.situation.resteCents > 0) "Revenus de la période dépensés : ce qui reste vient d'avant la paie" else null,
                 safe.expected?.let { (d, c) -> "Avance de ${Money.formatWhole(c)} attendue vers le ${PayCycle.short(d)} comptée" },
                 listOfNotNull(
-                    if (safe.billsCents > 0) "${Money.format(safe.billsCents)} d'échéances à venir" else null,
+                    if (safe.billsCents > 0) "${Money.format(safe.billsCents)} de prélèvements à venir" else null,
+                    if (t.epargnePrevueCents > 0) "${Money.format(t.epargnePrevueCents)} d'épargne prévue" else null,
                     if (withPending) "paiements pas encore passés" else null,
-                ).takeIf { it.isNotEmpty() }?.joinToString(" et ")?.let { "$it déjà déduits" },
+                ).takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "${it.replaceFirstChar { c -> c.uppercase() }} : déjà déduits" },
             )
             notes.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = soft, modifier = Modifier.padding(top = 4.dp)) }
         }

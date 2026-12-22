@@ -116,8 +116,14 @@ class LotBTest {
         return l
     }
 
+    /** Le plan part du tableau commun : cycle fixe au 10, sans salaire repéré. */
+    private fun plan(wallets: List<app.moneypilot.data.db.WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity> = emptyList(),
+        epargneCents: Long = 0, cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList()) =
+        PlanDuMois.proposer(app.moneypilot.domain.Tableau.calculer(wallets, txs, rules, cats, app.moneypilot.domain.PayCycle.Config(app.moneypilot.domain.PayCycle.Mode.FIXED, 10), today,
+            epargnePrevueCents = epargneCents), paie, 1800_00, prochaine)
+
     @Test fun repartitionDuMois() {
-        val p = PlanDuMois.proposer(listOf(courant, epargne), historique(), emptyList(), today, paie, 1800_00, prochaine, 200_00)
+        val p = plan(listOf(courant, epargne), historique(), epargneCents = 200_00)
         assertEquals(1500_00L, p.disponibleCents)
         assertEquals(listOf("2026-12-15"), p.charges.map { it.date.toString() })
         assertEquals(600_00L, p.chargesCents)
@@ -129,7 +135,7 @@ class LotBTest {
     }
 
     @Test fun epargneRameneeAuPossibleEtDeficit() {
-        val p = PlanDuMois.proposer(listOf(courant), historique(), emptyList(), today, paie, 1800_00, prochaine, 0)
+        val p = plan(listOf(courant), historique())
         assertEquals(0L, PlanDuMois.epargneProposee(null, p))
         val pilote = app.moneypilot.domain.SavingsPilot.Suggestion(courant, "Paie", paie, 1800_00, 1000_00, 180_00, 0, paie, 0)
         assertEquals(900_00L, PlanDuMois.epargneProposee(pilote, p))
@@ -141,20 +147,20 @@ class LotBTest {
     @Test fun prochainePaieRepereeNestPasUneRentree() {
         val cats = listOf(salaire)
         val txs = historique() + (6..12).map { tx(1, 1800_00, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-%02d-09".format(it), cat = 5) }
-        val p = PlanDuMois.proposer(listOf(courant), txs, emptyList(), today, paie, 1800_00, prochaine, 0, cats)
+        val p = plan(listOf(courant), txs, cats = cats)
         assertEquals(0L, p.rentreesCents)
     }
 
     @Test fun avanceAttendueCompteeCommeRentree() {
         val regle = RecurringRuleEntity(30, "Avance exemple", TxKind.INCOME, 400_00, 5, 1, 25, LocalDate.parse("2026-01-01").toEpochDay())
-        val p = PlanDuMois.proposer(listOf(courant), historique(), listOf(regle), today, paie, 1800_00, prochaine, 0, listOf(salaire))
+        val p = plan(listOf(courant), historique(), listOf(regle), cats = listOf(salaire))
         assertEquals(400_00L, p.rentreesCents)
         assertEquals(1500_00L + 400_00 - 600_00, p.vieCouranteCents)
     }
 
     @Test fun validationEtSuivi() {
         val txs = historique()
-        val p = PlanDuMois.proposer(listOf(courant, epargne), txs, emptyList(), today, paie, 1800_00, prochaine, 200_00)
+        val p = plan(listOf(courant, epargne), txs, epargneCents = 200_00)
         val v = PlanDuMois.valider(p, today)
         assertEquals(v, PlanDuMois.decode(PlanDuMois.encode(v)))
         assertTrue(PlanDuMois.actif(v, LocalDate.parse("2027-01-09")))

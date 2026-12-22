@@ -118,6 +118,7 @@ class AppSettings(context: Context) {
     fun exportable(): Map<String, String> = mapOf(
         "savings_wallet_id" to savingsWalletId.toString(), "lookup_city" to lookupCity, "auto_bank_sync" to autoBankSync.toString(),
         "invest_wallet_id" to investWalletId.toString(), "invest_value_day" to investValueDay.toString(),
+        "foyer" to app.moneypilot.domain.Foyer.encode(foyer), "point_semaine" to pointSemaine.toString(),
     )
 
     fun importFrom(m: Map<String, String>) {
@@ -126,6 +127,8 @@ class AppSettings(context: Context) {
         m["auto_bank_sync"]?.let { autoBankSync = it == "true" }
         m["invest_wallet_id"]?.toLongOrNull()?.let { investWalletId = it }
         m["invest_value_day"]?.toLongOrNull()?.let { investValueDay = it }
+        m["foyer"]?.let { foyer = app.moneypilot.domain.Foyer.decode(it) }
+        m["point_semaine"]?.let { pointSemaine = it == "true" }
     }
 
     /** Le widget affiche les montants ; sinon « •••• € » (l'écran d'accueil n'est pas protégé par le verrouillage). */
@@ -219,6 +222,26 @@ class AppSettings(context: Context) {
     var echeancierExclus: Set<String>
         get() = prefs.getStringSet("echeancier_exclus", emptySet())!!.toSet()
         set(v) = prefs.edit().putStringSet("echeancier_exclus", v).apply()
+
+    /** Composition du foyer, saisie par l'utilisateur (nombres seulement, ni prénom ni date de naissance). */
+    var foyer: app.moneypilot.domain.Foyer
+        get() = app.moneypilot.domain.Foyer.decode(prefs.getString("foyer", "")!!)
+        set(v) = prefs.edit().putString("foyer", app.moneypilot.domain.Foyer.encode(v)).apply()
+
+    /** Notification du lundi : l'enveloppe de la semaine. */
+    var pointSemaine: Boolean
+        get() = prefs.getBoolean("point_semaine", true)
+        set(v) = prefs.edit().putBoolean("point_semaine", v).apply()
+
+    /** Lundi de la dernière semaine dont le point a été envoyé. */
+    var semaineNotifiee: String
+        get() = prefs.getString("semaine_notifiee", "")!!
+        set(v) = prefs.edit().putString("semaine_notifiee", v).apply()
+
+    /** Dernière alerte de rythme envoyée (« début de période|verdict ») : une par période et par niveau. */
+    var rythmeNotifie: String
+        get() = prefs.getString("rythme_notifie", "")!!
+        set(v) = prefs.edit().putString("rythme_notifie", v).apply()
 
     /** Date de la paie pour laquelle l'invitation au plan a été notifiée (une fois par paie). */
     var planNotifie: String
