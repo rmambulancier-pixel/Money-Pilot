@@ -66,11 +66,14 @@ fun PlanScreen(vm: MainViewModel) {
     val dernier = remember(txs, cats) { PlanDuMois.dernierSalaire(txs, cats, today) }
     val paieDate = pilote?.paydayDate ?: valide?.takeIf { PlanDuMois.actif(it, today) }?.let { LocalDate.parse(it.paie) }
         ?: dernier?.let { LocalDate.ofEpochDay(it.dateEpochDay) }
-    val paieCents = pilote?.paydayCents ?: dernier?.amountCents ?: 0L
+    // Une paie peut arriver en plusieurs versements (solde puis complément) : on les additionne.
+    val versements = remember(txs, cats, paieDate) { paieDate?.let { PlanDuMois.versementsPaie(txs, cats, it) }.orEmpty() }
+    val paieCents = versements.sumOf { it.amountCents }.takeIf { it > 0 } ?: pilote?.paydayCents ?: dernier?.amountCents ?: 0L
     val prochaine = remember(cycle, paieDate) { paieDate?.let { PlanDuMois.prochainePaie(PayCycle.nextPay(cycle, today), it, today) } }
-    val base = remember(wallets, txs, rules, cats, prochaine) {
+    var exclus by remember { mutableStateOf(vm.settings?.echeancierExclus.orEmpty()) }
+    val base = remember(wallets, txs, rules, cats, prochaine, exclus, paieCents) {
         if (paieDate == null || prochaine == null) null
-        else PlanDuMois.proposer(wallets, txs, rules, today, paieDate, paieCents, prochaine, 0, cats)
+        else PlanDuMois.proposer(wallets, txs, rules, today, paieDate, paieCents, prochaine, 0, cats, exclus)
     }
     var epargne by remember(base, pilote) { mutableStateOf(base?.let { PlanDuMois.epargneProposee(pilote, it) } ?: 0L) }
     val p = base?.copy(epargneCents = epargne)
@@ -107,7 +110,12 @@ fun PlanScreen(vm: MainViewModel) {
                         Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                item { SectionTitle("Paie du ${p.paieDate.dayOfMonth}/${p.paieDate.monthValue} : ${Money.format(p.paieCents)}") }
+                item {
+                    val debut = versements.firstOrNull()?.let { LocalDate.ofEpochDay(it.dateEpochDay) }
+                    SectionTitle(if (debut != null && versements.size > 1)
+                        "Paie du ${debut.dayOfMonth}/${debut.monthValue} au ${p.paieDate.dayOfMonth}/${p.paieDate.monthValue} : ${Money.format(p.paieCents)} (${versements.size} versements)"
+                        else "Paie du ${p.paieDate.dayOfMonth}/${p.paieDate.monthValue} : ${Money.format(p.paieCents)}")
+                }
                 item {
                     MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                         Ligne("Sur tes comptes courants", p.disponibleCents)
@@ -151,6 +159,10 @@ fun PlanScreen(vm: MainViewModel) {
                                 Text("${c.date.dayOfMonth}/${c.date.monthValue}  ${c.label}", Modifier.weight(1f), maxLines = 1,
                                     style = MaterialTheme.typography.bodyMedium)
                                 Text(Money.format(-c.amountCents, signed = true), color = expenseColor())
+                                if (c.source == app.moneypilot.domain.Echeancier.Source.REPEREE) TextButton(onClick = {
+                                    exclus = exclus + app.moneypilot.domain.Echeancier.exclusion(c.key, c.walletId)
+                                    vm.settings?.echeancierExclus = exclus
+                                }) { Text("Ignorer") }
                             }
                         }
                     }

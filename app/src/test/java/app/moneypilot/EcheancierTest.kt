@@ -121,4 +121,25 @@ class EcheancierTest {
         assertTrue(a.single().title.endsWith("sur Compte A le 5/12"))
         assertFalse(a.single().detail.isBlank())
     }
+
+    private val courses = app.moneypilot.data.db.CategoryEntity(30, "Courses", app.moneypilot.domain.CategoryKind.EXPENSE)
+
+    @Test fun achatEnMagasinMensuelPasUnPrelevement() {
+        // Même magasin, même montant, le même jour chaque mois, classé en courses : pas un prélèvement.
+        val txs = historique(depotPour(1000_00)) + (6..11).map { tx(1, -25_41, "MAGASIN EXEMPLE 4884126", LocalDate.of(2026, it, 4), cat = 30) }
+        val cal = Echeancier.calendrier(listOf(courant), txs, emptyList(), today, listOf(courses))
+        assertTrue(cal.none { it.label.contains("MAGASIN") })
+        assertTrue(cal.any { it.label.contains("FONCIERE") })
+        // Sans catégories connues, le même achat serait repéré : la catégorie fait la différence.
+        assertTrue(Echeancier.calendrier(listOf(courant), txs, emptyList(), today).any { it.label.contains("MAGASIN") })
+    }
+
+    @Test fun ignorerUnRepereLeRetireDuCalendrierEtDesManques() {
+        val txs = historique(depotPour(400_00))
+        val cle = Echeancier.exclusion("-" + app.moneypilot.domain.Text.merchantKey("PRLV SEPA FONCIERE EXEMPLE"), 1)
+        assertTrue(Echeancier.calendrier(listOf(courant), txs, emptyList(), today, exclus = setOf(cle)).isEmpty())
+        assertTrue(Echeancier.manques(listOf(courant), txs, emptyList(), today, exclus = setOf(cle)).isEmpty())
+        // Une autre clé (autre compte) ne change rien.
+        assertEquals(1, Echeancier.manques(listOf(courant), txs, emptyList(), today, exclus = setOf(Echeancier.exclusion("-X", 1))).size)
+    }
 }

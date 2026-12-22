@@ -58,11 +58,12 @@ object PlanDuMois {
         wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
         paieDate: LocalDate, paieCents: Long, prochainePaie: LocalDate, epargneCents: Long,
         cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
+        exclus: Set<String> = emptySet(),
     ): Proposition {
         val ids = courants(wallets).map { it.id }.toSet()
         val soldes = FinanceEngine.balances(wallets, txs)
         val dispo = ids.sumOf { soldes[it] ?: 0L }
-        val cal = Echeancier.calendrier(wallets, txs, rules, today).filter { it.date.isBefore(prochainePaie) }
+        val cal = Echeancier.calendrier(wallets, txs, rules, today, cats, exclus).filter { it.date.isBefore(prochainePaie) }
         // La prochaine paie elle-même n'appartient pas à la période, même repérée un ou deux jours avant la date prévue ;
         // les compléments (avance en cours de mois) en font partie.
         val employeur = Salary.employerKeys(txs, cats)
@@ -78,6 +79,16 @@ object PlanDuMois {
         val keys = Salary.employerKeys(txs, cats)
         return txs.filter { Salary.isSalary(it, ids, keys) && it.dateEpochDay <= today.toEpochDay() && it.dateEpochDay >= today.minusDays(35).toEpochDay() }
             .maxByOrNull { it.dateEpochDay }
+    }
+
+    /** Versements d'une même paie (solde puis complément) : ceux de l'employeur des 10 jours qui finissent à [dernier]. */
+    const val PAIE_JOURS = 10L
+
+    fun versementsPaie(txs: List<TransactionEntity>, cats: List<app.moneypilot.data.db.CategoryEntity>, dernier: LocalDate): List<TransactionEntity> {
+        val ids = Salary.salaryCategoryIds(cats)
+        val keys = Salary.employerKeys(txs, cats)
+        return txs.filter { Salary.isSalary(it, ids, keys) && it.dateEpochDay <= dernier.toEpochDay() &&
+            it.dateEpochDay > dernier.minusDays(PAIE_JOURS).toEpochDay() }.sortedBy { it.dateEpochDay }
     }
 
     /** Épargne proposée : celle du pilote d'épargne, ramenée à ce que le plan permet. */

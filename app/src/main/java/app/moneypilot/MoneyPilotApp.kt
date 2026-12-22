@@ -215,6 +215,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("lien_mesheures", true)
         set(v) = prefs.edit().putBoolean("lien_mesheures", v).apply()
 
+    /** Prélèvements repérés que l'utilisateur a écartés (« Ignorer ») : Echeancier.exclusion(clé, compte). */
+    var echeancierExclus: Set<String>
+        get() = prefs.getStringSet("echeancier_exclus", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("echeancier_exclus", v).apply()
+
     /** Date de la paie pour laquelle l'invitation au plan a été notifiée (une fois par paie). */
     var planNotifie: String
         get() = prefs.getString("plan_notifie", "")!!

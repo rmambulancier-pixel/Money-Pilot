@@ -50,12 +50,35 @@ object Echeancier {
             )
     }
 
-    /** Mouvements mensuels repérés automatiquement (sorties et rentrées), à venir sur l'horizon, hors échéances saisies. */
-    fun reperes(wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate): List<Ligne> {
+    /**
+     * Achat en magasin qui revient chaque mois (même enseigne, montant voisin) : ce n'est pas un prélèvement. Mêmes
+     * critères que les échéances suspectes : catégorie d'achats courants, plusieurs passages par mois, ou jours dispersés.
+     */
+    private fun achat(f: Projection.Flow, walletId: Long, active: List<TransactionEntity>, shopping: Set<Long>, today: LocalDate): Boolean {
+        if (f.amountCents >= 0) return false
+        val from = today.minusMonths(6).toEpochDay()
+        val l = active.filter { it.walletId == walletId && it.amountCents < 0 && it.dateEpochDay >= from && signedKey(it) == f.key }
+        if (l.isEmpty()) return false
+        if (l.maxBy { it.dateEpochDay }.categoryId in shopping) return true
+        val months = l.map { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }.distinct().size
+        if (l.size * 2 > months * 3) return true
+        return !Insights.regularDays(l.map { LocalDate.ofEpochDay(it.dateEpochDay).dayOfMonth })
+    }
+
+    /** Clé d'un mouvement repéré que l'utilisateur a écarté (« Ignorer ») : marchand signé et compte. */
+    fun exclusion(key: String, walletId: Long) = "$key|$walletId"
+
+    /** Mouvements mensuels repérés automatiquement (sorties et rentrées), à venir sur l'horizon, hors échéances saisies et achats. */
+    fun reperes(
+        wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
+        cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
+        exclus: Set<String> = emptySet(),
+    ): List<Ligne> {
         val active = txs.filter { it.deletedAt == null }
         val m = YearMonth.from(today)
+        val shopping = cats.filter { Text.fold(it.name) in Insights.SHOPPING }.map { it.id }.toSet()
         return courants(wallets).flatMap { w ->
-            val flows = Projection.monthlyFlows(w.id, active, today).filter { !couvert(it, w.id, rules) }
+            val flows = Projection.monthlyFlows(w.id, active, today).filter { !couvert(it, w.id, rules) && !achat(it, w.id, active, shopping, today) && exclusion(it.key, w.id) !in exclus }
             flows.flatMap { f ->
                 // Combien de fois ce mouvement est déjà passé ce mois-ci (acompte puis solde : rang 0 puis 1).
                 val passes = active.count { it.walletId == w.id && signedKey(it) == f.key && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == m }
@@ -85,8 +108,12 @@ object Echeancier {
     }
 
     /** Tout le calendrier, sorties et rentrées, trié par date puis sorties d'abord. */
-    fun calendrier(wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate): List<Ligne> =
-        (saisies(wallets, txs, rules, today) + reperes(wallets, txs, rules, today))
+    fun calendrier(
+        wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
+        cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
+        exclus: Set<String> = emptySet(),
+    ): List<Ligne> =
+        (saisies(wallets, txs, rules, today) + reperes(wallets, txs, rules, today, cats, exclus))
             .sortedWith(compareBy<Ligne> { it.date }.thenBy { if (it.sortie) 0 else 1 }.thenByDescending { it.amountCents })
 
     /**
@@ -96,9 +123,11 @@ object Echeancier {
     fun manques(
         wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
         jours: Long = ALERTE_JOURS,
+        cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
+        exclus: Set<String> = emptySet(),
     ): List<Manque> {
         val soldes = FinanceEngine.balances(wallets, txs)
-        val cal = calendrier(wallets, txs, rules, today)
+        val cal = calendrier(wallets, txs, rules, today, cats, exclus)
         val limite = today.plusDays(jours)
         return courants(wallets).flatMap { w ->
             var solde = soldes[w.id] ?: 0L

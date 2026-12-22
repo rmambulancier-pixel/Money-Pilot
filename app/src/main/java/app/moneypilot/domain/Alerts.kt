@@ -36,6 +36,8 @@ object Alerts {
         cycle: PayCycle.Config = PayCycle.Config(PayCycle.Mode.CALENDAR),
         /** Net attendu lu dans MesHeures (null : lien coupé ou MesHeures absent). */
         paie: SalaireAttendu.Document? = null,
+        /** Prélèvements repérés écartés par l'utilisateur (Echeancier.exclusion). */
+        exclus: Set<String> = emptySet(),
     ): List<Alert> {
         val out = mutableListOf<Alert>()
         val period = PayCycle.range(PayCycle.monthOf(today, cycle), cycle, today)
@@ -62,7 +64,7 @@ object Alerts {
                 "funds", f.pendingExpenseCents - available)
         }
         // Prélèvement des 3 prochains jours sur un compte qui n'aura pas assez : un compte Revolut le rejetterait.
-        Echeancier.manques(wallets, txs, rules, today).forEach { m ->
+        Echeancier.manques(wallets, txs, rules, today, cats = cats, exclus = exclus).forEach { m ->
             val d = m.ligne.date
             val quand = when (d) { today -> "aujourd'hui"; today.plusDays(1) -> "demain"; else -> "le ${d.dayOfMonth}/${d.monthValue}" }
             val origine = if (m.ligne.source == Echeancier.Source.REPEREE) " (prélèvement habituel repéré)" else ""
