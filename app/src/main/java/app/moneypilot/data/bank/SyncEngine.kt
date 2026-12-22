@@ -216,7 +216,7 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             }
             val s = repo.snapshot()
             val paie = MesHeuresClient.read(app)
-            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie)
+            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie, app.settings.echeancierExclus)
             // Paie reçue et pas encore de plan pour elle : une notification, une fois par paie.
             runCatching {
                 val today0 = LocalDate.now()

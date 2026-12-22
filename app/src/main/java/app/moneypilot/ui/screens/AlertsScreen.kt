@@ -58,7 +58,8 @@ fun rememberAlerts(vm: MainViewModel): List<Alerts.Alert> {
     val paie by vm.mesHeures.collectAsStateWithLifecycle()
     return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle, paie) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle, paie)
+            Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle, paie,
+                vm.settings?.echeancierExclus.orEmpty())
         }
     }.value
 }

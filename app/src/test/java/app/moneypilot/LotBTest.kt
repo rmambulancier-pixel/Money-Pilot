@@ -186,4 +186,15 @@ class LotBTest {
         assertEquals(1750_00L, PlanDuMois.dernierSalaire(txs, listOf(salaire), LocalDate.parse("2026-12-10"))!!.amountCents)
         assertNull(PlanDuMois.dernierSalaire(txs, listOf(salaire), LocalDate.parse("2026-12-20")))
     }
+
+    @Test fun paieEnDeuxVersementsAdditionnee() {
+        val txs = listOf(
+            tx(1, 1316_71, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-12-03", cat = 5),
+            tx(1, 1000_00, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-12-09", cat = 5),
+            tx(1, 1621_44, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-11-03", cat = 5),  // paie précédente : hors des 10 jours
+        )
+        val v = PlanDuMois.versementsPaie(txs, listOf(salaire), LocalDate.parse("2026-12-09"))
+        assertEquals(listOf(1316_71L, 1000_00L), v.map { it.amountCents })
+        assertEquals(2316_71L, v.sumOf { it.amountCents })
+    }
 }

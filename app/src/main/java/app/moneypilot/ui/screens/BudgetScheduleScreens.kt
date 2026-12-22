@@ -291,8 +291,10 @@ fun ScheduleScreen(vm: MainViewModel) {
     val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, java.time.LocalDate.now()) }
     val cats by vm.categories.collectAsStateWithLifecycle()
     val today = remember { java.time.LocalDate.now() }
-    val calendrier = remember(rules, txs, wallets) { app.moneypilot.domain.Echeancier.calendrier(wallets, txs, rules, today) }
-    val manques = remember(rules, txs, wallets) { app.moneypilot.domain.Echeancier.manques(wallets, txs, rules, today) }
+    val catsCal by vm.categories.collectAsStateWithLifecycle()
+    var exclus by remember { mutableStateOf(vm.settings?.echeancierExclus.orEmpty()) }
+    val calendrier = remember(rules, txs, wallets, catsCal, exclus) { app.moneypilot.domain.Echeancier.calendrier(wallets, txs, rules, today, catsCal, exclus) }
+    val manques = remember(rules, txs, wallets, catsCal, exclus) { app.moneypilot.domain.Echeancier.manques(wallets, txs, rules, today, cats = catsCal, exclus = exclus) }
     val suspicious = remember(rules, txs, cats) { app.moneypilot.domain.Insights.suspiciousRules(rules, txs, cats, java.time.LocalDate.now()) }
 
     Scaffold(
@@ -333,6 +335,11 @@ fun ScheduleScreen(vm: MainViewModel) {
                                 TextButton(onClick = {
                                     vm.run("Échéance « ${l.label} » ajoutée") { saveRule(app.moneypilot.domain.Echeancier.enEcheance(l, txs, today)) }
                                 }) { Text("Ajouter") }
+                                TextButton(onClick = {
+                                    exclus = exclus + app.moneypilot.domain.Echeancier.exclusion(l.key, l.walletId)
+                                    vm.settings?.echeancierExclus = exclus
+                                    vm.toast("« ${l.label.take(30)} » n'est plus compté comme prélèvement")
+                                }) { Text("Ignorer") }
                             }
                         }
                     },

@@ -3,7 +3,12 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.21.2**
+Version actuelle : **0.21.3**
+
+## Nouveautés de la v0.21.3
+
+- Prélèvements repérés : un achat en magasin qui revient chaque mois n'est plus pris pour un prélèvement (catégorie d'achats courants, plusieurs passages par mois ou jours dispersés). Bouton « Ignorer » dans Échéances et dans le Plan du mois pour écarter définitivement un mouvement repéré à tort.
+- Plan du mois : une paie versée en plusieurs fois (solde puis complément, 10 jours au plus) est additionnée : « Paie du 3/12 au 9/12 : 2 versements ».
 
 ## Nouveautés de la v0.21.2
 
