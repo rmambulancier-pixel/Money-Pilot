@@ -57,6 +57,7 @@ sealed interface Route {
     data object Cycle : Route
     data object Savings : Route
     data object Boutique : Route
+    data object Plan : Route
     data object Alerts : Route
     data object Investments : Route
     data object Subscriptions : Route
@@ -318,6 +319,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             repo.classifyEmployerPayments()
             repo.fixImpossibleNegatives(settings?.walletAnchors ?: emptyMap())
             syncEtal()
+            syncMesHeures()
             app.moneypilot.diag.Diagnostics.record("rangement au démarrage (doublons, virements, catégories)", (System.nanoTime() - t0) / 1_000_000)
             saveCleanupSignature(repo.dataSignature())
             when {
@@ -356,6 +358,16 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     }
 
     fun refreshEtal() { viewModelScope.launch(Dispatchers.IO) { syncEtal() } }
+
+    /** Net attendu lu dans MesHeures (null : lien coupé, MesHeures absent ou pas encore en 40.2). */
+    val mesHeures = MutableStateFlow<app.moneypilot.domain.SalaireAttendu.Document?>(null)
+
+    fun syncMesHeures() {
+        val ctx = appContext ?: return
+        mesHeures.value = app.moneypilot.exchange.MesHeuresClient.read(ctx)
+    }
+
+    fun refreshMesHeures() { viewModelScope.launch(Dispatchers.IO) { syncMesHeures() } }
 
     fun merge(keep: WalletEntity, remove: WalletEntity) = run {
         val p = mergeWallets(keep.id, remove.id)

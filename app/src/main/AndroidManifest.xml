@@ -18,6 +18,8 @@
         <provider android:authorities="fr.vintedassistant.mobile.echange" />
         <!-- Centre : lecteur de la ligne résumé, prévenu quand elle change. -->
         <package android:name="fr.centre.app" />
+        <!-- MesHeures : net attendu des relevés (content://com.mesheures.app.resume/paie). -->
+        <package android:name="com.mesheures.app" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

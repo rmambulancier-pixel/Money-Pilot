@@ -210,6 +210,21 @@ class AppSettings(context: Context) {
         }.toMap()
         set(v) = prefs.edit().putString("margin_alerted", v.entries.joinToString(";") { "${it.key}=${it.value.name}" }).apply()
 
+    /** Lecture du net attendu dans MesHeures (salaire attendu comparé aux virements). Actif par défaut, coupable dans Sécurité. */
+    var lienMesHeures: Boolean
+        get() = prefs.getBoolean("lien_mesheures", true)
+        set(v) = prefs.edit().putBoolean("lien_mesheures", v).apply()
+
+    /** Date de la paie pour laquelle l'invitation au plan a été notifiée (une fois par paie). */
+    var planNotifie: String
+        get() = prefs.getString("plan_notifie", "")!!
+        set(v) = prefs.edit().putString("plan_notifie", v).apply()
+
+    /** Plan du mois validé (JSON de PlanDuMois.Valide), vide s'il n'y en a pas. */
+    var planDuMois: String
+        get() = prefs.getString("plan_du_mois", "")!!
+        set(v) = prefs.edit().putString("plan_du_mois", v).apply()
+
     /** Lecture de la ligne résumé par Centre. Actif par défaut, coupable dans Plus, Sécurité. */
     var lienCentre: Boolean
         get() = prefs.getBoolean("lien_centre", true)

@@ -55,9 +55,10 @@ fun rememberAlerts(vm: MainViewModel): List<Alerts.Alert> {
     val rules by vm.rules.collectAsStateWithLifecycle()
     val links by vm.bankLinks.collectAsStateWithLifecycle()
     val cycle by vm.cycle.collectAsStateWithLifecycle()
-    return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle) {
+    val paie by vm.mesHeures.collectAsStateWithLifecycle()
+    return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle, paie) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle)
+            Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle, paie)
         }
     }.value
 }
@@ -71,7 +72,7 @@ fun levelColor(l: Alerts.Level): Color = when (l) {
 
 private fun icon(k: Alerts.Kind): ImageVector = when (k) {
     Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> Icons.Filled.Warning
-    Alerts.Kind.BILL -> MpIcons.Calendar
+    Alerts.Kind.BILL, Alerts.Kind.PAY -> MpIcons.Calendar
     Alerts.Kind.BUDGET -> MpIcons.BarChart
     Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> MpIcons.Sparkle
     Alerts.Kind.SAVINGS -> MpIcons.Flag
@@ -112,12 +113,14 @@ fun AlertsScreen(vm: MainViewModel) {
         Alerts.Kind.BILL -> vm.push(Route.Schedule)
         Alerts.Kind.SAVINGS -> vm.push(Route.Wallets)
         Alerts.Kind.BANK -> vm.push(Route.Bank)
+        Alerts.Kind.PAY -> vm.push(Route.Plan)
     }
     fun action(k: Alerts.Kind) = when (k) {
         Alerts.Kind.BUDGET -> "Voir les budgets"
         Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> "Voir les abonnements"
         Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> "Voir le solde prévu"
         Alerts.Kind.BILL -> "Voir les échéances"
+        Alerts.Kind.PAY -> "Voir le salaire attendu"
         Alerts.Kind.SAVINGS -> "Voir les comptes"
         Alerts.Kind.BANK -> "Renouveler l'accès"
     }

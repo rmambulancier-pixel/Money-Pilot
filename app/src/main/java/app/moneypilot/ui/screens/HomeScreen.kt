@@ -268,8 +268,14 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             }
             if (notYet != 0L) add(TileData(Icons.Rounded.HourglassTop, Color(0xFF8E7CFF), Money.format(notYet, signed = true),
                 "${waiting.size + liveUncovered.size} paiement${if (waiting.size + liveUncovered.size > 1) "s" else ""} pas encore passé${if (waiting.size + liveUncovered.size > 1) "s" else ""}") { sheet = "notyet" })
-            if (pilot != null && pilotDone != YearMonth.from(today).toString() && pilot.amountCents > 0)
-                add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), Money.format(pilot.amountCents), "à mettre de côté, paie reçue") { sheet = "pilot" })
+            // Plan du mois : invitation le jour de la paie, puis suivi de la vie courante jusqu'à la prochaine paie.
+            val planValide = app.moneypilot.domain.PlanDuMois.decode(settings.planDuMois)
+            if (app.moneypilot.domain.PlanDuMois.actif(planValide, today)) {
+                val s = app.moneypilot.domain.PlanDuMois.suivre(planValide!!, wallets, txs, today)
+                add(TileData(Icons.Rounded.Savings, if (s.depasse) Color(0xFFEF5350) else Color(0xFF26A69A), Money.formatWhole(s.resteCents),
+                    "vie courante restante, ${Money.formatWhole(s.parJourCents)} par jour") { vm.push(Route.Plan) })
+            } else if (pilot != null && planValide?.paie != pilot.paydayDate.toString())
+                add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), Money.formatWhole(pilot.paydayCents), "paie reçue : pose ton plan du mois") { vm.push(Route.Plan) })
             if (today.dayOfMonth <= 7) {
                 val prev = YearMonth.from(today).minusMonths(1)
                 add(TileData(Icons.Rounded.CalendarMonth, Color(0xFF4F8DFF), prev.fr().substringBefore(' '), "ton bilan du mois") { vm.push(Route.Recap(prev)) })

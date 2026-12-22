@@ -648,6 +648,7 @@ fun SecurityScreen(
     val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
     val centreHere = remember { app.moneypilot.exchange.Signatures.trusted(ctx, app.moneypilot.domain.Echange.CENTRE_PACKAGE, app.moneypilot.domain.Echange.CENTRE_CERT_SHA256) }
     var centre by remember { mutableStateOf(settings.lienCentre) }
+    var mesheures by remember { mutableStateOf(settings.lienMesHeures) }
     var delay by remember { mutableStateOf(settings.relockDelaySeconds) }
     var wipeStep by remember { mutableStateOf(0) }
     var wipeText by remember { mutableStateOf("") }
@@ -699,6 +700,14 @@ fun SecurityScreen(
                         "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lien avec MesHeures")
+                    Text("MoneyPilot lit le net attendu des derniers relevés de MesHeures pour le comparer aux virements reçus. Rien d'autre, sur le téléphone seulement.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(mesheures, { mesheures = it; settings.lienMesHeures = it; vm.refreshMesHeures() })
             }
             if (centreHere || !centre) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

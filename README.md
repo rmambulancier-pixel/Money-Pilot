@@ -3,7 +3,12 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.20.0**
+Version actuelle : **0.21.0**
+
+## Nouveautés de la v0.21.0 (MoneyPilot 1.0, lot B)
+
+- Plan du mois, le jour de la paie (notification, tuile d'accueil, écran « Plan du mois ») : argent des comptes courants, rentrées attendues, prélèvements jusqu'à la prochaine paie (échéances saisies et repérées), épargne réglable par 10 €, vie courante et montant par jour. Une fois validé : vie courante restante, par jour, et épargne réellement versée.
+- Salaire attendu lu dans MesHeures (40.2 et plus) et comparé aux virements de l'employeur : reçu, versement attendu, ou écart constaté non classé (le détail par mécanisme reste dans MesHeures). Contrat : `docs/paie-mesheures.md`. Interrupteur « Lien avec MesHeures » dans Plus, Sécurité.
 
 ## Nouveautés de la v0.20.0 (MoneyPilot 1.0, lot A)
 

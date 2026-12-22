@@ -64,6 +64,23 @@ class EchangeProvider : ContentProvider() {
         throw UnsupportedOperationException("Lecture seule")
 }
 
+/** Lecture du net attendu dans MesHeures : seulement si MesHeures est signé par sa clé et que le lien est actif. */
+object MesHeuresClient {
+    fun genuine(ctx: Context) =
+        runCatching { ctx.packageManager.getPackageInfo(app.moneypilot.domain.SalaireAttendu.MESHEURES_PACKAGE, 0); true }.getOrDefault(false) &&
+            Signatures.trusted(ctx, app.moneypilot.domain.SalaireAttendu.MESHEURES_PACKAGE, app.moneypilot.domain.SalaireAttendu.MESHEURES_CERT_SHA256)
+
+    fun read(ctx: Context): app.moneypilot.domain.SalaireAttendu.Document? {
+        val mp = ctx.applicationContext as? MoneyPilotApp ?: return null
+        if (!mp.settings.lienMesHeures || !genuine(ctx)) return null
+        return runCatching {
+            ctx.contentResolver.query(Uri.parse("content://${app.moneypilot.domain.SalaireAttendu.MESHEURES_AUTHORITY}/paie"), null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let(app.moneypilot.domain.SalaireAttendu::parse) else null
+            }
+        }.getOrNull()
+    }
+}
+
 /** Lecture du document « activite » d'Étal (ventes, commandes fournisseurs, fournitures, stock). */
 object EtalClient {
     fun installed(ctx: Context): Boolean =
