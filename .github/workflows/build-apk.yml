@@ -1,25 +1,49 @@
+# Compilation de l'APK signé : uniquement à la main (Actions, Build APK, Run workflow), avec le tag de la version.
+# Aucun déclenchement automatique : chaque passage consomme des minutes GitHub Actions.
 name: Build APK
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la version, v + versionName (ex. v0.19.0)"
+        required: true
+      tests:
+        description: "Relancer les tests unitaires dans GitHub (déjà passés en local)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # publication de l'APK en Release
 
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+
+      # Avant tout calcul coûteux : le tag doit correspondre à la version et ne pas exister.
+      - name: Vérifier le tag
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$TAG" != "v$VERSION" ]; then echo "::error::Tag $TAG différent de v$VERSION (versionName)."; exit 1; fi
+          if gh release view "$TAG" > /dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::Le tag $TAG existe déjà."; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -52,6 +76,7 @@ jobs:
           echo "MP_KEYSTORE_FILE=$RUNNER_TEMP/moneypilot-release.jks" >> "$GITHUB_ENV"
 
       - name: Tests unitaires
+        if: inputs.tests
         run: ./gradlew testDebugUnitTest --console=plain
 
       - name: Compiler l'APK signé
@@ -68,17 +93,18 @@ jobs:
 
       # Publication en Release plutôt qu'en artefact : les releases ne consomment pas
       # le quota de stockage Actions du compte (partagé entre tous les dépôts).
-      - name: Publier l'APK (Release)
-        if: github.event_name != 'pull_request'
+      - name: Publier l'APK (Release et tag)
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
-          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           cp app/build/outputs/apk/release/app-release.apk "MoneyPilot-$VERSION.apk"
-          gh release create "v$VERSION-build$GITHUB_RUN_NUMBER" "MoneyPilot-$VERSION.apk" \
-            --title "MoneyPilot $VERSION (build $GITHUB_RUN_NUMBER)" \
-            --notes "APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA." \
-            --prerelease --target "$GITHUB_SHA"
+          SUM=$(sha256sum "MoneyPilot-$VERSION.apk" | cut -d' ' -f1)
+          echo "SHA-256 de l'APK : $SUM" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" "MoneyPilot-$VERSION.apk" \
+            --title "MoneyPilot $VERSION" \
+            --notes "APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA. SHA-256 : $SUM" \
+            --target "$GITHUB_SHA"
 
       - name: Nettoyer la clé
         if: always()
