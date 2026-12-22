@@ -42,7 +42,7 @@ class SmartFeaturesTest {
     @Test fun cle_marchand() {
         assertEquals("CARREFOUR MARKET", Text.merchantKey("CB CARREFOUR MARKET 12/11 CARTE 4974XXXX1234"))
         assertEquals("FREE MOBILE", Text.merchantKey("PRLV SEPA FREE MOBILE ECH/151126"))
-        assertEquals("BOULANGERIE ANGE", Text.merchantKey("Paiement par carte Boulangerie Ange Mont-de-Marsan"))
+        assertEquals("BOULANGERIE ANGE", Text.merchantKey("Paiement par carte Boulangerie Ange Bourg-en-Bresse"))
     }
 
     @Test fun categorisation_par_mots_cles() {
@@ -227,9 +227,9 @@ class SmartFeaturesTest {
 
     @Test fun categorisation_revolut() {
         val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L, "Frais bancaires" to 22L, "Alimentation" to 1L), emptyList())
-        assertEquals(20L, c.guess("To Sergine Weidmann", expense = true))
-        assertEquals(20L, c.guess("Virement à : ENOLA PONTHIEUX", expense = true))
-        assertEquals(21L, c.guess("Paiement envoyé par GERALD DIRGALA", expense = false))
+        assertEquals(20L, c.guess("To Nadine Keller", expense = true))
+        assertEquals(20L, c.guess("Virement à : ELISE LAMBERT", expense = true))
+        assertEquals(21L, c.guess("Paiement envoyé par GERARD FONTAINE", expense = false))
         assertEquals(22L, c.guess("Frais d'abonnement Metal", expense = true))
         assertEquals(1L, c.guess("E.Leclerc", expense = true))
     }

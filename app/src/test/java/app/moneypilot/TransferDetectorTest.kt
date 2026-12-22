@@ -36,20 +36,20 @@ class TransferDetectorTest {
 
     @Test fun libelles_revolut_personnel_vers_joint() {
         val txs = listOf(
-            t(1, 1, -50_000, 0, "To MICKAEL LOUIS ROTH & STEPHIE MARIE-ANTOI"),
-            t(2, 2, 50_000, 0, "Mickael Roth From Mickael R"),
+            t(1, 1, -50_000, 0, "To ADRIEN PAUL MOREL & CAMILLE ROSE-MARGU"),
+            t(2, 2, 50_000, 0, "Adrien Morel From Adrien R"),
             t(3, 1, -2_000, 0, "To Compte d'épargne"),        // épargne : jamais appariée ici
-            t(4, 2, 2_000, 0, "Mickael Roth From Mickael R"),
+            t(4, 2, 2_000, 0, "Adrien Morel From Adrien R"),
         )
         assertEquals(listOf(TransferDetector.Pair(1, 2)), TransferDetector.detect(txs))
     }
 
     @Test fun versement_du_conjoint_jamais_apparie() {
         val txs = listOf(
-            t(1, 1, -10_000, 0, "To Sergine Weidmann"),
-            t(2, 2, 10_000, 0, "Stephie P From Stephie P"),
-            t(3, 1, -30_000, 0, "Virement à : MICKAEL LOUIS ROTH & STEPHIE PONTHIEUX"),
-            t(4, 2, 30_000, 0, "Virement de : STEPHIE MARIE-ANTOINETTE PONTHIEUX"),
+            t(1, 1, -10_000, 0, "To Nadine Keller"),
+            t(2, 2, 10_000, 0, "Camille P From Camille P"),
+            t(3, 1, -30_000, 0, "Virement à : ADRIEN PAUL MOREL & CAMILLE LAMBERT"),
+            t(4, 2, 30_000, 0, "Virement de : CAMILLE ROSE-MARGUERITE LAMBERT"),
         )
         assertEquals(emptyList<TransferDetector.Pair>(), TransferDetector.detect(txs))
     }

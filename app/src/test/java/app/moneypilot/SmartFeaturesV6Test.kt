@@ -32,7 +32,7 @@ class SmartFeaturesV6Test {
     }
 
     @Test fun notifications_revenus_et_bruit() {
-        val inc = LiveOps.parse("Stéphie vous a envoyé 50 €", null)!!
+        val inc = LiveOps.parse("Camille vous a envoyé 50 €", null)!!
         assertEquals(5000L, inc.amountCents)
         assertEquals(2000L, LiveOps.parse("Paiement reçu", "Vous avez reçu 20,00 € de Sean")!!.amountCents)
         assertEquals("Sean", LiveOps.parse("Paiement reçu", "Vous avez reçu 20,00 € de Sean")!!.label)

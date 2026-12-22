@@ -40,7 +40,7 @@ class BorrowerProfileTest {
     @Test fun fractionne_incident_et_jeux_comptes() {
         val p = BorrowerProfile.compute(wallets, cats, months { m ->
             listOf(tx(-20_000, LocalDate.of(2026, m, 8), "Alma 2/4 Darty", 4), tx(-800, LocalDate.of(2026, m, 9), "Commission d'intervention"),
-                tx(-3_000, LocalDate.of(2026, m, 10), "FDJ Mont de Marsan", 4))
+                tx(-3_000, LocalDate.of(2026, m, 10), "FDJ Bourg en Bresse", 4))
         }, today)
         assertEquals(38, p.debtRatioPct)                  // (600 + 150 + 200) / 2 500
         assertEquals(3, p.incidents)

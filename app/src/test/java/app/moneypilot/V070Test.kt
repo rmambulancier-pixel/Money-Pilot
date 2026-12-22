@@ -25,7 +25,7 @@ class V070Test {
         TransactionEntity(id++, w, a, kind ?: if (a < 0) TxKind.EXPENSE else TxKind.INCOME, cat, label, "", d.toEpochDay(), transferGroupId = group, importSource = "BANK")
     private val cats = listOf(CategoryEntity(1, "Télécom et abonnements", CategoryKind.EXPENSE), CategoryEntity(2, "Virements envoyés", CategoryKind.EXPENSE),
         CategoryEntity(3, "Virements reçus", CategoryKind.INCOME), CategoryEntity(4, "Logement", CategoryKind.EXPENSE, essential = true))
-    private val wallets = listOf(WalletEntity(1, "Mickael Roth", WalletType.COURANT, 0), WalletEntity(2, "Stéphie & Micka", WalletType.COURANT, 0),
+    private val wallets = listOf(WalletEntity(1, "Adrien Morel", WalletType.COURANT, 0), WalletEntity(2, "Camille & Adri", WalletType.COURANT, 0),
         WalletEntity(3, "Compte d'épargne", WalletType.EPARGNE, 0))
 
     @Test fun abonnements_google() {
@@ -43,21 +43,21 @@ class V070Test {
     }
 
     @Test fun proches() {
-        assertEquals("Gerald Dirgala", People.personIn("GERALD DIRGALA Virement de Gerald DIRGALA Payment from Gerald Dirgala", outgoing = false))
-        assertEquals("Gérald Dirgala", People.personIn("Gérald Dirgala Remboursement 1/5 To Gérald Dirgala", outgoing = true))
-        assertEquals("Quentin Ponthieux", People.personIn("M QUENTIN PONTHIEUX Virement de M Quentin Ponthieux Payment from M Quentin Ponthieux", outgoing = false))
-        assertNull(People.personIn("Sarl Alexq Règlement Roth Mickaël To Sarl Alexq", outgoing = true))
+        assertEquals("Gerard Fontaine", People.personIn("GERARD FONTAINE Virement de Gerard FONTAINE Payment from Gerard Fontaine", outgoing = false))
+        assertEquals("Gérard Fontaine", People.personIn("Gérard Fontaine Remboursement 1/5 To Gérard Fontaine", outgoing = true))
+        assertEquals("Julien Lambert", People.personIn("M JULIEN LAMBERT Virement de M Julien Lambert Payment from M Julien Lambert", outgoing = false))
+        assertNull(People.personIn("Sarl Exemple Règlement Morel Adrien To Sarl Exemple", outgoing = true))
         assertNull(People.personIn("MANGOPAY Vinted Payment from Mangopay", outgoing = false))
         assertNull(People.personIn("To Compte d'épargne", outgoing = true))
         val txs = listOf(
-            tx(1, -10_000, LocalDate.of(2026, 10, 5), "Gérald Dirgala Aide ponctuelle To Gérald Dirgala", 2),
-            tx(1, 10_000, LocalDate.of(2026, 10, 26), "GERALD DIRGALA Virement de Gerald DIRGALA Payment from Gerald Dirgala", 3),
-            tx(1, -30_000, LocalDate.of(2026, 10, 12), "Guy Lague Loyer Pujo (hors APL) To Guy Lague", 4),            // loyer : exclu
-            tx(2, -3_000, LocalDate.of(2026, 10, 5), "Enola Ferrete Ponthieux To ENOLA SANDRINE FERRETE PONTHIEUX", 2), // compte joint : exclu
-            tx(1, -1_000, LocalDate.of(2026, 10, 8), "Enola Ferrete Ponthieux Bonus note Latin To ENOLA SANDRINE FERRETE PONTHIEUX", 2),
+            tx(1, -10_000, LocalDate.of(2026, 10, 5), "Gérard Fontaine Aide ponctuelle To Gérard Fontaine", 2),
+            tx(1, 10_000, LocalDate.of(2026, 10, 26), "GERARD FONTAINE Virement de Gerard FONTAINE Payment from Gerard Fontaine", 3),
+            tx(1, -30_000, LocalDate.of(2026, 10, 12), "Luc Perrin Loyer Maison (hors APL) To Luc Perrin", 4),            // loyer : exclu
+            tx(2, -3_000, LocalDate.of(2026, 10, 5), "Elise Dubreuil Lambert To ELISE JEANNE DUBREUIL LAMBERT", 2), // compte joint : exclu
+            tx(1, -1_000, LocalDate.of(2026, 10, 8), "Elise Dubreuil Lambert Bonus note Latin To ELISE JEANNE DUBREUIL LAMBERT", 2),
         )
         val p = People.compute(wallets, txs, today, cats = cats)
-        assertEquals(listOf("GERALD", "ENOLA"), p.map { it.key })
+        assertEquals(listOf("GERARD", "ELISE"), p.map { it.key })
         assertEquals(0L, p.first().balanceCents)
         assertEquals(1_000L, p[1].sentCents)
     }
@@ -79,9 +79,9 @@ class V070Test {
     @Test fun virement_apparie_avec_la_mauvaise_personne() {
         val d = LocalDate.of(2026, 8, 5)
         val txs = listOf(
-            tx(1, -50_000, d, "MICKAEL LOUIS ROTH & STEPHIE To MICKAEL LOUIS ROTH & STEPHIE", kind = TxKind.TRANSFER, group = "g"),
-            tx(2, 50_000, d, "Stephie Ponthieux From Stephie P", kind = TxKind.TRANSFER, group = "g"),
-            tx(2, 50_000, d, "Mickael Roth From Mickael R", 3),
+            tx(1, -50_000, d, "ADRIEN PAUL MOREL & CAMILLE To ADRIEN PAUL MOREL & CAMILLE", kind = TxKind.TRANSFER, group = "g"),
+            tx(2, 50_000, d, "Camille Lambert From Camille P", kind = TxKind.TRANSFER, group = "g"),
+            tx(2, 50_000, d, "Adrien Morel From Adrien R", 3),
         )
         assertEquals(listOf(2L to 3L), TransferDetector.swapRepairs(txs))
         // Bien apparié : rien à réparer.
