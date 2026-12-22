@@ -276,6 +276,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
                     "vie courante restante, ${Money.formatWhole(s.parJourCents)} par jour") { vm.push(Route.Plan) })
             } else if (pilot != null && planValide?.paie != pilot.paydayDate.toString())
                 add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), Money.formatWhole(pilot.paydayCents), "paie reçue : pose ton plan du mois") { vm.push(Route.Plan) })
+            else add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), "Plan", "du mois : vie courante, salaire attendu") { vm.push(Route.Plan) })
             if (today.dayOfMonth <= 7) {
                 val prev = YearMonth.from(today).minusMonths(1)
                 add(TileData(Icons.Rounded.CalendarMonth, Color(0xFF4F8DFF), prev.fr().substringBefore(' '), "ton bilan du mois") { vm.push(Route.Recap(prev)) })

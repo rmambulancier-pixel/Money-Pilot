@@ -108,6 +108,7 @@ fun MoreScreen(vm: MainViewModel) {
             MoreEntry("IA du téléphone", "Gemini Nano, sur l'appareil", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) },
         )) }
         item { MoreGroup("Planifier", listOf(
+            MoreEntry("Plan du mois", "Vie courante jusqu'à la paie, salaire attendu (MesHeures)", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Plan) },
             MoreEntry("Mois et paie", "Caler les mois sur ton salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Cycle) },
             MoreEntry("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) },
             MoreEntry("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) },

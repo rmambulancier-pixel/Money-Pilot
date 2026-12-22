@@ -72,6 +72,14 @@ object PlanDuMois {
         return Proposition(paieDate, paieCents, dispo, prochainePaie, cal.filter { it.sortie }, rentrees, epargneCents.coerceAtLeast(0))
     }
 
+    /** Dernier versement de l'employeur (100 € et plus) des 35 derniers jours, null s'il n'y en a pas. */
+    fun dernierSalaire(txs: List<TransactionEntity>, cats: List<app.moneypilot.data.db.CategoryEntity>, today: LocalDate): TransactionEntity? {
+        val ids = Salary.salaryCategoryIds(cats)
+        val keys = Salary.employerKeys(txs, cats)
+        return txs.filter { Salary.isSalary(it, ids, keys) && it.dateEpochDay <= today.toEpochDay() && it.dateEpochDay >= today.minusDays(35).toEpochDay() }
+            .maxByOrNull { it.dateEpochDay }
+    }
+
     /** Épargne proposée : celle du pilote d'épargne, ramenée à ce que le plan permet. */
     fun epargneProposee(pilote: SavingsPilot.Suggestion?, p: Proposition): Long =
         minOf(pilote?.amountCents ?: 0L, p.epargneMaxCents).coerceAtLeast(0)

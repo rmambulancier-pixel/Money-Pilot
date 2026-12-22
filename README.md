@@ -3,7 +3,11 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.21.0**
+Version actuelle : **0.21.1**
+
+## Nouveautés de la v0.21.1
+
+- Plan du mois accessible à tout moment : entrée dans Plus, Planifier, et tuile permanente sur l'accueil. Le plan peut être posé ou refait sur le dernier salaire reçu des 35 derniers jours.
 
 ## Nouveautés de la v0.21.0 (MoneyPilot 1.0, lot B)
 

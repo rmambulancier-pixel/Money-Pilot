@@ -170,4 +170,15 @@ class LotBTest {
         assertEquals(200_00L, s.epargneFaiteCents)
         assertFalse(s.depasse)
     }
+
+    @Test fun dernierSalaireDesTrenteCinqJours() {
+        val txs = listOf(
+            tx(1, 1800_00, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-10-09", cat = 5),
+            tx(1, 1750_00, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-11-09", cat = 5),
+            tx(1, 60_00, "VIR SEPA EMPLOYEUR EXEMPLE", "2026-11-20", cat = 5),   // frais : ignoré
+            tx(1, 2000_00, "VIREMENT AMI EXEMPLE", "2026-11-25"),               // pas l'employeur
+        )
+        assertEquals(1750_00L, PlanDuMois.dernierSalaire(txs, listOf(salaire), LocalDate.parse("2026-12-10"))!!.amountCents)
+        assertNull(PlanDuMois.dernierSalaire(txs, listOf(salaire), LocalDate.parse("2026-12-20")))
+    }
 }

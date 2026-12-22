@@ -61,9 +61,12 @@ fun PlanScreen(vm: MainViewModel) {
 
     var valide by remember { mutableStateOf(PlanDuMois.decode(vm.settings?.planDuMois.orEmpty())) }
     val pilote = remember(wallets, txs, household) { SavingsPilot.suggest(wallets, txs, household, today) }
-    // Paie de référence : celle des 3 derniers jours (pilote), sinon celle du plan en cours.
-    val paieDate = pilote?.paydayDate ?: valide?.let { LocalDate.parse(it.paie) }
-    val paieCents = pilote?.paydayCents ?: 0L
+    // Paie de référence : celle des 3 derniers jours (pilote), sinon celle du plan en cours, sinon le dernier salaire
+    // reçu depuis moins de 35 jours (le plan peut être posé ou refait à tout moment de la période).
+    val dernier = remember(txs, cats) { PlanDuMois.dernierSalaire(txs, cats, today) }
+    val paieDate = pilote?.paydayDate ?: valide?.takeIf { PlanDuMois.actif(it, today) }?.let { LocalDate.parse(it.paie) }
+        ?: dernier?.let { LocalDate.ofEpochDay(it.dateEpochDay) }
+    val paieCents = pilote?.paydayCents ?: dernier?.amountCents ?: 0L
     val prochaine = remember(cycle, paieDate) { paieDate?.let { PlanDuMois.prochainePaie(PayCycle.nextPay(cycle, today), it, today) } }
     val base = remember(wallets, txs, rules, cats, prochaine) {
         if (paieDate == null || prochaine == null) null
@@ -100,11 +103,11 @@ fun PlanScreen(vm: MainViewModel) {
                 }
             } else if (p == null) {
                 item {
-                    Text("Le plan se pose le jour de la paie : dès qu'elle arrive sur un compte courant, MoneyPilot te le propose.",
+                    Text("Aucun salaire reçu ces 35 derniers jours : le plan se pose dès que la paie arrive sur un compte courant.",
                         Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                item { SectionTitle("Ta paie est arrivée : ${Money.format(p.paieCents)}") }
+                item { SectionTitle("Paie du ${p.paieDate.dayOfMonth}/${p.paieDate.monthValue} : ${Money.format(p.paieCents)}") }
                 item {
                     MpCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                         Ligne("Sur tes comptes courants", p.disponibleCents)
