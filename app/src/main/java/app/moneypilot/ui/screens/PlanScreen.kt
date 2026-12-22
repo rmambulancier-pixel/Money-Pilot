@@ -167,7 +167,8 @@ fun PlanScreen(vm: MainViewModel) {
                 item {
                     MpCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()) {
                         val d = LocalDate.parse(c.releve.debut)
-                        Text("Relevé du ${d.dayOfMonth}/${d.monthValue} au ${c.fin.dayOfMonth}/${c.fin.monthValue} · ${c.etat.label}",
+                        val etat = if (c.etat == SalaireAttendu.Etat.CONFORME && !c.releve.bulletin) "versé conforme à l'estimation" else c.etat.label
+                        Text("Relevé du ${d.dayOfMonth}/${d.monthValue} au ${c.fin.dayOfMonth}/${c.fin.monthValue} · $etat",
                             style = MaterialTheme.typography.titleSmall,
                             color = if (c.etat == SalaireAttendu.Etat.ECART) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         Text(SalaireAttendu.phrase(c), style = MaterialTheme.typography.bodyMedium)

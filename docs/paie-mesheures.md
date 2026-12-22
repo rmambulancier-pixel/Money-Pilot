@@ -30,6 +30,6 @@ virements de salaire reçus. Rien ne sort du téléphone.
 - Lecture à l'ouverture de l'app, à l'écran Plan du mois et à chaque vérification de fond, si le lien avec MesHeures
   est actif (Plus, Sécurité, actif par défaut) et si `com.mesheures.app` porte le bon certificat.
 - Rattachement : un relevé reçoit les versements de l'employeur (catégorie Salaire, 100 € et plus) arrivés dans les
-  28 jours qui suivent sa fin. Écart de 1 € au plus : conforme. Fenêtre ouverte : « versement attendu ». Fenêtre
+  28 jours qui suivent sa fin. Écart de 1 € au plus : « versé conforme au bulletin » (ou à l'estimation), ce qui ne dit rien de la justesse du bulletin : elle se suit dans les Écarts de MesHeures. Fenêtre ouverte : « versement attendu ». Fenêtre
   close et écart : « écart constaté, non classé », alerte (à surveiller si l'attendu vient du bulletin, pour info s'il
   vient de l'estimation). Jamais présenté comme une créance ; le détail par mécanisme reste dans MesHeures.

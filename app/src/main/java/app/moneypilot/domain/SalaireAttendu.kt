@@ -37,7 +37,8 @@ object SalaireAttendu {
     enum class Etat(val label: String) {
         /** Fenêtre ouverte, rien ou pas encore tout reçu. */
         EN_COURS("versement attendu"),
-        CONFORME("reçu"),
+        /** Versé = bulletin (ou estimation), à un euro près. Ne dit rien de la justesse du bulletin. */
+        CONFORME("versé conforme au bulletin"),
         /** Fenêtre close et différence au-delà d'un euro : constaté, non classé. */
         ECART("écart constaté"),
     }
@@ -69,14 +70,19 @@ object SalaireAttendu {
         }.sortedByDescending { it.fin }
     }
 
-    /** Phrase neutre : constat, jamais « à réclamer ». */
+    /**
+     * Phrase neutre : constat, jamais « à réclamer ». « Conforme » veut seulement dire que la banque a versé ce que dit
+     * le bulletin (ou l'estimation) : la justesse du bulletin lui-même se suit dans les Écarts de MesHeures.
+     */
     fun phrase(c: Comparaison): String {
-        val base = if (c.releve.bulletin) "le net du bulletin" else "l'estimation de MesHeures"
+        val au = if (c.releve.bulletin) "au net du bulletin" else "à l'estimation de MesHeures"
+        val dapres = if (c.releve.bulletin) "d'après le net du bulletin" else "d'après l'estimation de MesHeures"
         return when (c.etat) {
-            Etat.CONFORME -> "Reçu ${Money.format(c.recuCents)}, conforme à $base."
-            Etat.EN_COURS -> "Reçu ${Money.format(c.recuCents)} sur ${Money.format(c.releve.netAttenduCents)} attendus d'après $base, " +
+            Etat.CONFORME -> "Versé ${Money.format(c.recuCents)}, conforme $au." +
+                if (c.releve.bulletin) " La justesse du bulletin se suit dans les Écarts de MesHeures." else ""
+            Etat.EN_COURS -> "Versé ${Money.format(c.recuCents)} sur ${Money.format(c.releve.netAttenduCents)} attendus $dapres, " +
                 "versements comptés jusqu'au ${c.finFenetre.dayOfMonth}/${c.finFenetre.monthValue}."
-            Etat.ECART -> "Reçu ${Money.format(c.recuCents)} pour ${Money.format(c.releve.netAttenduCents)} d'après $base : " +
+            Etat.ECART -> "Versé ${Money.format(c.recuCents)} pour ${Money.format(c.releve.netAttenduCents)} attendus $dapres : " +
                 "différence de ${Money.format(c.ecartCents, signed = true)}, constatée, non classée. Le détail par mécanisme est dans MesHeures."
         }
     }

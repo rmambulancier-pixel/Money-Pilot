@@ -46,7 +46,12 @@ class LotBTest {
             LocalDate.parse("2026-12-22")).single()
         assertEquals(SalaireAttendu.Etat.CONFORME, c.etat)
         assertEquals(0L, c.ecartCents)
-        assertTrue(SalaireAttendu.phrase(c).contains("bulletin"))
+        assertEquals("Versé 1 765,12 €, conforme au net du bulletin. La justesse du bulletin se suit dans les Écarts de MesHeures.",
+            SalaireAttendu.phrase(c).replace('\u00A0', ' ').replace('\u202F', ' '))
+        val estime = SalaireAttendu.comparer(doc(SalaireAttendu.Releve("2026-10-13", "2026-11-09", 1765_12)), txs, listOf(salaire), LocalDate.parse("2026-12-22")).single()
+        assertEquals("Versé 1 765,12 €, conforme à l'estimation de MesHeures.", SalaireAttendu.phrase(estime).replace('\u00A0', ' ').replace('\u202F', ' '))
+        // Jamais « à le » ni « de le » dans les phrases.
+        listOf(c, estime).forEach { assertFalse(SalaireAttendu.phrase(it).contains(" à le ") || SalaireAttendu.phrase(it).contains(" de le ")) }
     }
 
     @Test fun avanceEtSoldeAdditionnes() {
