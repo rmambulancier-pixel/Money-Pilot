@@ -68,7 +68,7 @@ object TransferDetector {
 
     /**
      * Réparation : un virement interne dont la moitié reçue nomme quelqu'un d'autre que l'émetteur
-     * (« Camille … From Camille P » apparié à « Adrien … To … ») alors qu'un revenu du même jour, même montant,
+     * (« Sacha … From Sacha P » apparié à « Adrien … To … ») alors qu'un revenu du même jour, même montant,
      * même compte, nomme bien l'émetteur (« Adrien Morel From Adrien R ») : les deux ont été inversés.
      * Renvoie (moitié reçue à rendre en revenu, revenu à mettre dans le virement).
      */

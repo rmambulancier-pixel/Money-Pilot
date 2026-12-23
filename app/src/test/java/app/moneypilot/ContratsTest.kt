@@ -111,7 +111,7 @@ class ContratsTest {
     @Test fun nomsCourts() {
         assertEquals("Telecom Exemple ABC", Contrats.nom("TELECOM EXEMPLE PRLV ABC Mobile Fact N. FM00012345 Telecom Exemple"))
         assertEquals("Mobile Operateur", Contrats.nom("Votre abonnement mobile: 06XXXXX000 (facture: 1234567890) Operateur Sa-operateur"))
-        assertEquals("Camille Exemple", Contrats.nom("Virement de Camille Exemple"))
+        assertEquals("Sacha Exemple", Contrats.nom("Virement de Sacha Exemple"))
         assertEquals("Streaming", Contrats.nom("Streaming.com streaming.com"))
         assertEquals("un libellé sans mot reste lisible", "12345", Contrats.nom("12345"))
     }
