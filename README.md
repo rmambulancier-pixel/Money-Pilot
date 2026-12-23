@@ -3,7 +3,13 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.24.0**
+Version actuelle : **0.24.1**
+
+## Corrections de la v0.24.1
+
+- IA du téléphone : « NullPointerException » de la 0.20.0 à la 0.24.0. En réduisant l'app, l'outil de compilation (AGP 9) retirait le constructeur d'une classe que la bibliothèque de Google crée par son nom. Il est maintenant gardé.
+- Une erreur interne de l'app ne renvoie plus vers le Play Store ; sa cause figure dans « Signaler un problème ».
+- `scripts/verifier-apk.py` contrôle, dans l'APK final, que chaque classe créée par son nom a gardé son constructeur. Il s'exécute avant tout dépôt et dans la compilation de secours.
 
 ## Nouveautés de la v0.24.0 (à prévoir, et Coffre)
 
