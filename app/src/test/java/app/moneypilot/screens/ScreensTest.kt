@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,6 +18,8 @@ import app.moneypilot.data.Repository
 import app.moneypilot.data.db.AppDatabase
 import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.CoffrePaymentEntity
+import app.moneypilot.data.db.PlannedExpenseEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
@@ -114,6 +117,28 @@ class ScreensTest {
     @Test fun plan() = run("plan", famille = true) { vm, _ -> app.moneypilot.ui.screens.PlanScreen(vm) }
     @Test fun echeancesFamille() = run("echeances-famille", famille = true) { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun alertesFamille() = run("alertes-famille", famille = true) { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
+    @Test fun prevoir() = run("prevoir", famille = true) { vm, s -> app.moneypilot.ui.screens.PrevoirScreen(vm, s) }
+    @Test fun prevoirVide() = run("prevoir-vide") { vm, s -> app.moneypilot.ui.screens.PrevoirScreen(vm, s) }
+    @Test fun prevoirEditeur() = run("prevoir-editeur", famille = true) { vm, _ ->
+        app.moneypilot.ui.screens.PrevoirEditorScreen(vm, app.moneypilot.ui.Route.PrevoirEditor(modele = app.moneypilot.domain.APrevoir.Proposition("facture:x", app.moneypilot.domain.APrevoir.Genre.FACTURE,
+            "Garage Exemple", "", 284_00, LocalDate.now().plusMonths(8), "GARAGE EXEMPLE")))
+    }
+    @Test fun relevesCoffre() = run("releves-coffre") { vm, s ->
+        val l = listOf(app.moneypilot.domain.Coffre.Releve("a".repeat(64), "", "application/pdf", 0, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), "Banque Exemple"),
+            app.moneypilot.domain.Coffre.Releve("b".repeat(64), "", "application/pdf", 0, LocalDate.of(2026, 8, 12), LocalDate.of(2026, 9, 11), null),
+            app.moneypilot.domain.Coffre.Releve("c".repeat(64), "", "application/pdf", 0, null, null, null))
+        s.coffreReleves = setOf("c".repeat(64))
+        androidx.compose.foundation.layout.Column(Modifier.padding(androidx.compose.ui.unit.Dp(16f))) {
+            app.moneypilot.ui.screens.ListeReleves(vm, s, false, app.moneypilot.exchange.CoffreClient.Reponse(app.moneypilot.exchange.CoffreClient.Etat.OK, l), {}) {}
+            app.moneypilot.ui.screens.ListeReleves(vm, s, false, app.moneypilot.exchange.CoffreClient.Reponse(app.moneypilot.exchange.CoffreClient.Etat.COUPE), {}) {}
+        }
+    }
+    @Test fun securiteCoffre() = run("securite-coffre", famille = true) { vm, s ->
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = app.moneypilot.domain.Coffre.PACKAGE })
+        vm.coffre.value = if (System.getProperty("screens.dark") == "true") app.moneypilot.exchange.CoffreClient.Etat.OK else app.moneypilot.exchange.CoffreClient.Etat.COUPE
+        app.moneypilot.ui.screens.SecurityScreen(vm, s, true, {}) {}
+    }
     /** Widget compact 4 × 1 : le titre le plus long (36 caractères) reste entier, le statut est au-dessus. */
     @Test fun widgetCompact() = run("widget-compact") { _, _ ->
         androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.ui.unit.Dp(12f))) {
@@ -154,7 +179,7 @@ class ScreensTest {
     private suspend fun seedFamille(db: AppDatabase) {
         val today = LocalDate.now()
         val perso = db.wallets().insert(WalletEntity(name = "Compte perso", type = WalletType.COURANT, initialBalanceCents = 4_000))
-        val commun = db.wallets().insert(WalletEntity(name = "Compte commun", type = WalletType.COURANT, initialBalanceCents = 12_000))
+        val commun = db.wallets().insert(WalletEntity(name = "Compte commun", type = WalletType.COURANT, initialBalanceCents = 75_000))
         val livret = db.wallets().insert(WalletEntity(name = "Livret", type = WalletType.EPARGNE, initialBalanceCents = 4_000))
         val c = HashMap<String, Long>()
         listOf("Alimentation", "Logement", "Énergie", "Transport", "Télécom et abonnements", "Assurances", "Loisirs", "Santé", "Enfants et famille", "Animaux", app.moneypilot.domain.Echange.RESALE_CATEGORY)
@@ -185,7 +210,7 @@ class ScreensTest {
             // Fibre : le dernier prélèvement est revenu sur le compte.
             add(m.atDay(10), -34_99, "Télécom et abonnements", "OPERATEUR EXEMPLE Fibre")
             if (k == 0) add(m.atDay(18), 34_99, "Virements reçus", "Refund Operateur Exemple")
-            add(m.atDay(12), 160_00 + k * 1_000L, "Virements reçus", "Virement de Camille Exemple")
+            add(m.atDay(12), 160_00 + k * 1_000L, "Virements reçus", "Virement de Sacha Exemple")
             // Gros plein de courses après la paie, puis de petits achats de plus en plus rares.
             listOf(5 to 188_00L, 7 to 96_50L, 8 to 64_20L, 11 to 121_80L, 13 to 57_40L, 15 to 83_10L, 18 to 42_60L, 21 to 38_90L, 25 to 27_30L)
                 .forEach { (d, v) -> add(m.atDay(d), -(v + (m.monthValue * d * 13) % 900), "Alimentation", if (d % 2 == 0) "SUPERMARCHE EXEMPLE" else "HYPER EXEMPLE") }
@@ -195,7 +220,15 @@ class ScreensTest {
             add(m.atDay(14), -52_00, "Santé", "PHARMACIE EXEMPLE")
         }
         add(today.minusDays(9), -36_40, app.moneypilot.domain.Echange.RESALE_CATEGORY, "GROSSISTE EXEMPLE", perso)
+        add(today.minusMonths(4), -284_00, "Transport", "GARAGE EXEMPLE")
+        add(today.minusMonths(5), -192_00, "Assurances", "ASSUREUR CHAT EXEMPLE")
         db.transactions().insertAll(txs)
+        // Dépenses à prévoir, et paiements à faire notés dans Coffre.
+        fun prevue(nom: String, euros: Long, d: LocalDate) = PlannedExpenseEntity(name = nom, amountCents = euros * 100, dateEpochDay = d.toEpochDay())
+        db.planned().insertAll(listOf(prevue("Anniversaire de Sacha", 60, today.plusDays(9)), prevue("Vétérinaire", 90, today.plusDays(105)),
+            prevue("Rentrée scolaire", 260, LocalDate.of(today.year + 1, 8, 25)), prevue("Noël", 350, LocalDate.of(today.year + 1, 12, 15)).copy(lastCents = 410_00)))
+        db.coffrePayments().insertAll(listOf(CoffrePaymentEntity("coffre-1", "Cantine", today.plusDays(6).toEpochDay(), 47_60), CoffrePaymentEntity("coffre-2", "Facture d'eau", today.plusDays(8).toEpochDay(), null),
+            CoffrePaymentEntity("coffre-3", "Facture Parc Exemple", today.minusDays(4).toEpochDay(), 74_00), CoffrePaymentEntity("coffre-4", "Taxe exemple", today.plusDays(140).toEpochDay(), 210_00)))
         check(livret > 0)
     }
 

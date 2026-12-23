@@ -34,6 +34,14 @@ object Contrats {
 
     fun marchand(label: String): String = Text.merchantKey(label).split(' ').sorted().joinToString(" ")
 
+    /** Mots sans valeur pour reconnaître un marchand. */
+    private val GENERIQUES = setOf("PRLV", "PRELEVEMENT", "SEPA", "FACT", "FACTURE", "FROM", "VIREMENT", "PAIEMENT", "CARTE", "VOTRE", "ABONNEMENT", "MOBILE",
+        "TELECOM", "PAYMENT", "SAS", "SARL", "COM", "WWW", "REFUND", "REJET", "RETOUR", "ANNULATION", "REMBOURSEMENT", "ECHEANCE", "PAYER", "REGLEMENT", "POUR", "DES", "LES", "AVIS")
+    private fun mots(label: String) = Text.fold(label).split(' ').filter { it.length >= 3 && it.none(Char::isDigit) && it !in GENERIQUES }.toSet()
+
+    /** Les deux libellés partagent un mot qui désigne quelqu'un. */
+    fun memeMarchand(a: String, b: String): Boolean = mots(b).let { m -> mots(a).any { it in m } }
+
     fun proche(a: Long, b: Long, pct: Int) = abs(a - b) * 100 <= maxOf(a, b) * pct
 
     /** Paiements d'un même contrat, à 20 % près, du plus ancien au plus récent. */

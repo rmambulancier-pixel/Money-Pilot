@@ -1,5 +1,6 @@
 package app.moneypilot.data.bank
 
+import app.moneypilot.exchange.CoffreClient
 import app.moneypilot.exchange.EtalClient
 import app.moneypilot.exchange.MesHeuresClient
 import app.moneypilot.domain.SavingsPilot
@@ -24,10 +25,12 @@ import app.moneypilot.MainActivity
 import app.moneypilot.MoneyPilotApp
 import app.moneypilot.R
 import app.moneypilot.data.Repository
+import app.moneypilot.domain.APrevoir
 import app.moneypilot.domain.Alerts
 import app.moneypilot.domain.importing.ImportPlanner
 import kotlinx.coroutines.sync.Mutex
 import app.moneypilot.domain.Insights
+import app.moneypilot.domain.Money
 import app.moneypilot.domain.MonthlyRecap
 import java.time.LocalDate
 
@@ -109,7 +112,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(OPS, "Nouvelles opérations", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(RECAP, "Bilans", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(MARGIN, "Bénéfice net de la boutique (orange et rouge)", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(HOME, "Budget du foyer (point de la semaine, argent qui ne tient pas)", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(HOME, "Budget du foyer (point de la semaine, argent qui ne tient pas, dépenses à prévoir)", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun open(ctx: Context, action: String?, code: Int) = PendingIntent.getActivity(ctx, code,
@@ -177,13 +180,13 @@ object Notifier {
     }
 
     /**
-     * Budget du foyer : argent qui ne tient pas jusqu'à la paie (id 7) ou point de la semaine (id 8). L'écran verrouillé
-     * ne dit que « Budget du foyer ».
+     * Budget du foyer : argent qui ne tient pas jusqu'à la paie (id 7), point de la semaine (id 8) ou dépense à prévoir (id 9).
+     * L'écran verrouillé ne dit que « Budget du foyer ».
      */
-    fun notifyFoyer(ctx: Context, id: Int, title: String, text: String): Boolean {
+    fun notifyFoyer(ctx: Context, id: Int, title: String, text: String, action: String = MainActivity.ACTION_FOYER): Boolean {
         if (!allowed(ctx)) return false
         val nm = ctx.getSystemService(NotificationManager::class.java); channels(nm)
-        nm.notify(id, builder(ctx, HOME, title, text, emptyList(), null, MainActivity.ACTION_FOYER, 50 + id)
+        nm.notify(id, builder(ctx, HOME, title, text, emptyList(), null, action, 50 + id)
             .setStyle(Notification.BigTextStyle().bigText(text)).setPublicVersion(publicVersion(ctx, HOME, "Budget du foyer")).build())
         return true
     }
@@ -231,12 +234,14 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 added = r?.added ?: 0
                 r?.pending?.let { p -> app.bankPending = p }
             }
+            runCatching { CoffreClient.synchroniser(app, repo) }
             val s = repo.snapshot()
             val paie = MesHeuresClient.read(app)
             val tableau = runCatching { SafeNow.compute(app, repo).tableau }.getOrNull()
             val rythme = tableau?.situation
-            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie, app.settings.echeancierExclus, rythme, tableau?.possibles.orEmpty())
+            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie, app.settings.echeancierExclus, rythme, tableau?.possibles.orEmpty(), tableau?.prevoir, s.coffre)
             rythme?.let { notifierFoyer(app, alerts, it) }
+            tableau?.prevoir?.let { notifierPrevoir(app, it) }
             // Paie reçue et pas encore de plan pour elle : une notification, une fois par paie.
             runCatching {
                 val today0 = LocalDate.now()
@@ -253,8 +258,8 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val previous = app.settings.lastAlertSignature.let { sig ->
                 if (sig.startsWith(LocalDate.now().toString() + "|")) sig.substringAfter('|').split('\u0001').toSet() else emptySet()
             }
-            // Le rythme du foyer a sa propre notification, une par période et par niveau : pas de rappel chaque jour.
-            val keys = Notifier.notifyAlerts(app, alerts.filter { it.kind != Alerts.Kind.RHYTHM }, previous)
+            // Le rythme du foyer et les dépenses à prévoir ont leur propre notification : pas de rappel chaque jour.
+            val keys = Notifier.notifyAlerts(app, alerts.filter { it.kind != Alerts.Kind.RHYTHM && it.kind != Alerts.Kind.PLANNED }, previous)
             app.settings.lastAlertSignature = LocalDate.now().toString() + "|" + keys.joinToString("\u0001")
             // Bilan du mois écoulé, une fois, dans les premiers jours du mois.
             val today = LocalDate.now()
@@ -271,6 +276,17 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         } catch (e: Exception) {
             Result.success()
         }
+    }
+
+    /** Dépense à prévoir : deux semaines avant, puis trois jours avant (APrevoir.aNotifier). */
+    private fun notifierPrevoir(app: MoneyPilotApp, b: APrevoir.Bilan) {
+        val today = LocalDate.now()
+        val deja = app.settings.prevoirNotifiees
+        val (cle, e) = APrevoir.aNotifier(b, deja, today) ?: return
+        val titre = "${e.name} ${APrevoir.quand(APrevoir.date(e), today)} : ${Money.formatWhole(APrevoir.reste(e))}"
+        // Seules les clés encore utiles sont gardées.
+        if (Notifier.notifyFoyer(app, 9, titre, APrevoir.conseil(b, e, today), MainActivity.ACTION_PREVOIR))
+            app.settings.prevoirNotifiees = deja.filter { k -> b.depenses.any { "${it.id}:${it.dateEpochDay}" == k.substringBeforeLast(':') } }.toSet() + cle
     }
 
     /** Budget du foyer : argent qui ne tiendra pas jusqu'à la paie, et point de la semaine. Règles d'envoi : Alerts. */

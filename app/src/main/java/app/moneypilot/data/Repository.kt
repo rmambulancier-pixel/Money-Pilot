@@ -9,7 +9,9 @@ import app.moneypilot.data.db.AppDatabase
 import app.moneypilot.data.db.BankLinkEntity
 import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryRuleEntity
+import app.moneypilot.data.db.CoffrePaymentEntity
 import app.moneypilot.data.db.GoalEntity
+import app.moneypilot.data.db.PlannedExpenseEntity
 import app.moneypilot.data.db.CategoryEntity
 import app.moneypilot.data.db.EtalJournalEntity
 import app.moneypilot.data.db.RecurringRuleEntity
@@ -599,11 +601,34 @@ class Repository(private val db: AppDatabase) {
     class Snapshot(
         val wallets: List<WalletEntity>, val categories: List<CategoryEntity>, val transactions: List<TransactionEntity>,
         val budgets: List<BudgetEntity>, val rules: List<RecurringRuleEntity>, val links: List<BankLinkEntity>,
+        val planned: List<PlannedExpenseEntity> = emptyList(), val coffre: List<CoffrePaymentEntity> = emptyList(),
     )
 
     /** Lecture ponctuelle de tout l'état (pour les contrôles en arrière-plan). */
     suspend fun snapshot() = Snapshot(db.wallets().getAll(), db.categories().getAll(), db.transactions().getAll().filter { it.deletedAt == null },
-        db.budgets().getAll(), db.rules().getAll(), db.bankLinks().getAll())
+        db.budgets().getAll(), db.rules().getAll(), db.bankLinks().getAll(), db.planned().getAll(), db.coffrePayments().getAll())
+
+    // ---------- Dépenses à prévoir ----------
+
+    val planned = db.planned().observeAll()
+
+    suspend fun savePlanned(e: PlannedExpenseEntity) {
+        require(e.name.isNotBlank() && e.amountCents > 0 && e.paidCents >= 0)
+        db.planned().upsert(e)
+    }
+    suspend fun deletePlanned(id: Long) = db.planned().delete(id)
+
+    // ---------- Paiements à faire de Coffre ----------
+
+    val coffrePayments = db.coffrePayments().observeAll()
+
+    /** Remplace toute la liste : un paiement qui n'y est plus est fait ou supprimé dans Coffre. Aucune opération n'est créée. */
+    suspend fun replaceCoffrePayments(list: List<CoffrePaymentEntity>) = db.withTransaction {
+        if (db.coffrePayments().getAll() != list.sortedWith(compareBy({ it.dateEpochDay }, { it.cle }))) {
+            db.coffrePayments().deleteAll()
+            db.coffrePayments().insertAll(list)
+        }
+    }
 
     // ---------- Objectifs ----------
 
@@ -796,7 +821,7 @@ class Repository(private val db: AppDatabase) {
             BackupContent(
                 db.wallets().getAll(), db.categories().getAll(), db.transactions().getAll(),
                 db.budgets().getAll(), db.rules().getAll(),
-                db.goals().getAll(), db.categoryRules().getAll(),
+                db.goals().getAll(), db.categoryRules().getAll(), db.planned().getAll(),
             )
         }
         val json = BackupFile.json.encodeToString(BackupFile.serializer(),
@@ -820,6 +845,7 @@ class Repository(private val db: AppDatabase) {
         // Les liaisons bancaires ne sont pas sauvegardées : elles pointeraient vers d'autres portefeuilles.
         db.bankLinks().deleteAll()
         db.liveOps().deleteAll()
+        db.planned().deleteAll()
         db.goals().deleteAll()
         db.categoryRules().deleteAll()
         db.transactions().deleteAll()
@@ -834,5 +860,6 @@ class Repository(private val db: AppDatabase) {
         db.transactions().insertAll(c.transactions)
         db.goals().insertAll(c.goals)
         db.categoryRules().insertAll(c.categoryRules)
+        db.planned().insertAll(c.planned)
     }
 }

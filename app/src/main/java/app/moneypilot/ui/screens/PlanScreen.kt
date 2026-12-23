@@ -74,9 +74,11 @@ fun PlanScreen(vm: MainViewModel) {
     // Les chiffres viennent du tableau commun à l'accueil. D'abord sans épargne : ce qu'il resterait en vivant au rythme
     // habituel borne l'épargne proposée. Puis avec l'épargne choisie.
     val sansEpargne by remember { vm.tableauAvec(0) }.collectAsStateWithLifecycle(null)
+    // Ce que demandent les dépenses à prévoir si on commence dès cette paie.
+    val aPrevoir = sansEpargne?.prevoir?.cettePaie?.parPaieCents ?: 0L
     var choisie by remember { mutableStateOf<Long?>(null) }
     val base = sansEpargne?.let { t -> if (paieDate == null || prochaine == null) null else PlanDuMois.proposer(t, paieDate, paieCents, prochaine) }
-    val epargne = choisie ?: base?.let { PlanDuMois.epargneProposee(pilote, it, sansEpargne?.situation) } ?: 0L
+    val epargne = choisie ?: base?.let { PlanDuMois.epargneProposee(pilote, it, sansEpargne?.situation, aPrevoir) } ?: 0L
     val avecEpargne by remember(epargne) { vm.tableauAvec(epargne) }.collectAsStateWithLifecycle(null)
     val p = avecEpargne?.let { t -> if (paieDate == null || prochaine == null) null else PlanDuMois.proposer(t, paieDate, paieCents, prochaine) }
     val tableau by vm.tableau.collectAsStateWithLifecycle()
@@ -130,12 +132,15 @@ fun PlanScreen(vm: MainViewModel) {
                         }
                         Spacer(Modifier.height(4.dp))
                         // La couleur vient du verdict : un montant positif mais intenable n'est pas une bonne nouvelle.
-                        Text(if (p.deficit) "Il manque ${Money.format(-p.vieCouranteCents)} pour les prélèvements à venir"
+                        Text(if (p.deficit) "Il manque ${Money.format(-p.vieCouranteCents)} pour tout payer"
                             else "Vie courante : ${Money.format(p.vieCouranteCents)}, soit ${Money.format(p.parJourCents(today))} par jour",
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             color = if (p.deficit) expenseColor() else verdictColor(avecEpargne?.situation?.verdict))
                         avecEpargne?.situation?.let { r -> Rythme.phrase(r)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) } }
-                        if (choisie == null && epargne > 0) Text("Épargne proposée : celle qui garde tes comptes au-dessus de ${Money.format(SavingsPilot.BUFFER_CENTS)} au point bas prévu, " +
+                        if (aPrevoir > 0) Text("Tes dépenses à prévoir demandent ${Money.formatWhole(aPrevoir)} dès cette paie" +
+                            if (epargne < aPrevoir) " : ce plan met ${Money.formatWhole(epargne)} de côté." else ".", style = MaterialTheme.typography.bodyMedium)
+                        if (choisie == null && epargne > 0) Text((if (epargne > (pilote?.amountCents ?: 0L)) "Épargne proposée : de quoi payer ces dépenses à leur date, "
+                            else "Épargne proposée : celle qui garde tes comptes au-dessus de ${Money.format(SavingsPilot.BUFFER_CENTS)} au point bas prévu, ") +
                             "sans toucher à ce qu'il faut pour vivre au rythme habituel.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val repere = avecEpargne?.nonComptees.orEmpty()
@@ -158,11 +163,16 @@ fun PlanScreen(vm: MainViewModel) {
                         }
                     }
                 }
-                if (p.charges.isNotEmpty()) {
-                    item { SectionTitle("Prélèvements comptés") }
+                if (p.charges.isNotEmpty() || p.prevues.isNotEmpty()) {
+                    item { SectionTitle("Compté d'ici la paie") }
                     item {
                         MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
+                            p.prevues.forEach { e ->
+                                app.moneypilot.ui.components.LignePrevue(e.name, "${app.moneypilot.domain.APrevoir.date(e).frShort()} · à prévoir",
+                                    Money.format(-app.moneypilot.domain.APrevoir.reste(e), signed = true), expenseColor(), actions = listOf("Modifier" to { vm.push(app.moneypilot.ui.Route.PrevoirEditor(e.id)) }))
+                            }
                             p.charges.forEach { c ->
+                                if (c.source == app.moneypilot.domain.Echeancier.Source.COFFRE) { LigneCoffre(c, today, vm); return@forEach }
                                 val repere = c.source == app.moneypilot.domain.Echeancier.Source.REPEREE
                                 app.moneypilot.ui.components.LignePrevue(
                                     if (repere) app.moneypilot.domain.Contrats.nom(c.label) else c.label, c.date.frShort() + if (c.enRetard) " · en retard" else "",

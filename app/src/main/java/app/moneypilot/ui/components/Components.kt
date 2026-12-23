@@ -124,10 +124,10 @@ fun AmountField(value: String, onChange: (String) -> Unit, label: String = "Mont
 }
 
 @Composable
-fun DateField(date: LocalDate, onChange: (LocalDate) -> Unit, label: String = "Date") {
+fun DateField(date: LocalDate?, onChange: (LocalDate) -> Unit, label: String = "Date") {
     var open by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value = date.fr(),
+        value = date?.fr().orEmpty(),
         onValueChange = {},
         readOnly = true,
         label = { Text(label) },
@@ -138,7 +138,7 @@ fun DateField(date: LocalDate, onChange: (LocalDate) -> Unit, label: String = "D
     )
     if (open) {
         val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+            initialSelectedDateMillis = (date ?: LocalDate.now()).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
         )
         DatePickerDialog(
             onDismissRequest = { open = false },

@@ -179,6 +179,7 @@ MoneyPilot :
 - `donneesDu` (facultatif) : dernière synchronisation bancaire réussie, la plus ancienne s'il y a plusieurs comptes. Omis
   si aucun compte n'est relié ou si l'un d'eux n'a encore jamais été lu.
 - `details` (facultatif, Centre seulement, dix au plus) : échéance, total des prélèvements déduits et date du prochain,
+  total des autres dépenses déduites (dépenses à prévoir et paiements notés dans Coffre, sans nom ni date),
   date du salaire attendu, marge de sécurité, date à sec au rythme habituel, synchronisation de chaque compte. Jamais de
   nom de compte, de banque ou de marchand, jamais de solde : ces détails se lisent sans le verrouillage de MoneyPilot.
   Une information inconnue est omise.

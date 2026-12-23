@@ -21,12 +21,16 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BankLinkEntity::class,
         LiveOpEntity::class,
         EtalJournalEntity::class,
+        PlannedExpenseEntity::class,
+        CoffrePaymentEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2, spec = AppDatabase.V1toV2::class), AutoMigration(from = 2, to = 3),
         // 3 → 4 : ajout de la table etal_journal, rien d'autre ; copie de la base avant (MigrationBackup).
-        AutoMigration(from = 3, to = 4)],
+        AutoMigration(from = 3, to = 4),
+        // 4 → 5 : ajout des tables planned_expenses et coffre_payments, rien d'autre ; copie de la base avant.
+        AutoMigration(from = 4, to = 5)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wallets(): WalletDao
@@ -39,6 +43,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bankLinks(): BankLinkDao
     abstract fun liveOps(): LiveOpDao
     abstract fun etalJournal(): EtalJournalDao
+    abstract fun planned(): PlannedExpenseDao
+    abstract fun coffrePayments(): CoffrePaymentDao
 
     /** Migration 1 → 2 : colonnes et tables ajoutées par Room, puis marquage des catégories « besoin ». */
     class V1toV2 : AutoMigrationSpec {
@@ -68,7 +74,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun open(context: Context, passphrase: ByteArray): AppDatabase {
             System.loadLibrary("sqlcipher")
             val factory = SupportOpenHelperFactory(passphrase)
-            // Copie de la base telle quelle (toujours chiffrée) avant la migration vers la version 4.
+            // Copie de la base telle quelle (toujours chiffrée) avant la migration vers la version de MigrationBackup.
             MigrationBackup.beforeOpen(context)
             val db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, FILE_NAME)
                 .openHelperFactory(factory)

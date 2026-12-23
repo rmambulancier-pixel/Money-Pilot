@@ -13,7 +13,7 @@ import java.time.YearMonth
 object Alerts {
 
     enum class Level(val label: String) { URGENT("Urgent"), WATCH("À surveiller"), INFO("Pour info") }
-    enum class Kind { RHYTHM, FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY, RETURNED }
+    enum class Kind { RHYTHM, FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY, RETURNED, PLANNED }
 
     /**
      * text : phrase complète (notifications, historique) ; title et detail : présentation en carte.
@@ -42,6 +42,10 @@ object Alerts {
         rythme: Rythme.Situation? = null,
         /** Prélèvements possibles (Tableau) : seuls ceux qui sont revenus sur le compte font l'objet d'une alerte. */
         possibles: List<Possibles.Possible> = emptyList(),
+        /** Dépenses à prévoir (Tableau) : celles des deux prochaines semaines. */
+        prevoir: APrevoir.Bilan? = null,
+        /** Paiements à faire de Coffre, comptés dans le calendrier. */
+        coffre: List<app.moneypilot.data.db.CoffrePaymentEntity> = emptyList(),
     ): List<Alert> {
         val out = mutableListOf<Alert>()
         val period = PayCycle.range(PayCycle.monthOf(today, cycle), cycle, today)
@@ -70,11 +74,11 @@ object Alerts {
                 "funds", f.pendingExpenseCents - available)
         }
         // Prélèvement des 3 prochains jours sur un compte qui n'aura pas assez : un compte Revolut le rejetterait.
-        Echeancier.manques(wallets, txs, rules, today, cats = cats, exclus = exclus).forEach { m ->
+        Echeancier.manques(wallets, txs, rules, today, cats = cats, exclus = exclus, coffre = coffre).forEach { m ->
             val d = m.ligne.date
             val quand = when (d) { today -> "aujourd'hui"; today.plusDays(1) -> "demain"; else -> "le ${d.dayOfMonth}/${d.monthValue}" }
             val repere = m.ligne.source == Echeancier.Source.REPEREE
-            val origine = if (repere) " (prélèvement habituel repéré)" else ""
+            val origine = when (m.ligne.source) { Echeancier.Source.REPEREE -> " (prélèvement habituel repéré)"; Echeancier.Source.COFFRE -> " (noté dans Coffre)"; else -> "" }
             val nom = if (repere) Contrats.nom(m.ligne.label) else m.ligne.label
             out += Alert(Kind.FUNDS, Level.URGENT, "Il manquera ${Money.format(m.manqueCents)} sur ${m.walletName} $quand",
                 "${nom.take(40)}$origine : ${Money.format(m.ligne.amountCents)}. Solde prévu avant : ${Money.format(m.soldeAvantCents)}.",
@@ -132,6 +136,12 @@ object Alerts {
             val texte = "${Possibles.nom(p)}, ${Money.format(p.cents)} : ${Possibles.raison(p, today)}."
             out += Alert(Kind.RETURNED, Level.WATCH, "Prélèvement revenu : ${Possibles.nom(p)}", texte, texte, "revenu:${p.key}:${p.date}", p.cents)
         }
+        prevoir?.let { b -> APrevoir.proches(b, today).forEach { e ->
+            val conseil = APrevoir.conseil(b, e, today)
+            val titre = "${e.name} ${APrevoir.quand(APrevoir.date(e), today)} : ${Money.formatWhole(APrevoir.reste(e))}"
+            // Couverte par l'épargne, ou déjà passée : simple information.
+            out += Alert(Kind.PLANNED, if (APrevoir.date(e).isBefore(today) || (e in b.avant && b.avantCents == 0L)) Level.INFO else Level.WATCH, titre, conseil, "$titre. $conseil", "prevoir:${e.id}:${e.dateEpochDay}", APrevoir.reste(e))
+        } }
         links.filter { it.validUntilMillis - nowMillis < 7L * 86_400_000 }.map { it.bankName }.distinct().forEach {
             out += Alert(Kind.BANK, Level.URGENT, "Accès bancaire $it à renouveler", "Sans renouvellement, la synchronisation s'arrête. Plus → Connexion bancaire.",
                 "Accès bancaire $it à renouveler", "bank:$it")
@@ -174,6 +184,7 @@ object Alerts {
             n(Kind.SAVINGS, "retraits d'épargne", "retraits d'épargne"),
             n(Kind.PAY, "1 écart de paie constaté", "écarts de paie constatés"),
             n(Kind.RETURNED, "1 prélèvement revenu", "prélèvements revenus"),
+            n(Kind.PLANNED, "1 dépense à prévoir", "dépenses à prévoir"),
         ).joinToString(" · ")
     }
 }

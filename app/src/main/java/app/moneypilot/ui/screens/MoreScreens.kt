@@ -1,6 +1,7 @@
 package app.moneypilot.ui.screens
 
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -110,6 +111,7 @@ fun MoreScreen(vm: MainViewModel) {
         )) }
         item { MoreGroup("Planifier", listOf(
             MoreEntry("Budget du foyer", "La semaine, jusqu'à la paie, les habitudes", Icons.Rounded.FamilyRestroom) { vm.push(Route.Foyer) },
+            MoreEntry("À prévoir", "Noël, anniversaires, rentrée : combien mettre de côté", Icons.Rounded.CardGiftcard) { vm.push(Route.Prevoir) },
             MoreEntry("Plan du mois", "Vie courante jusqu'à la paie, salaire attendu (MesHeures)", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Plan) },
             MoreEntry("Mois et paie", "Caler les mois sur ton salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Cycle) },
             MoreEntry("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) },
@@ -712,6 +714,7 @@ fun SecurityScreen(
                 }
                 Switch(mesheures, { mesheures = it; settings.lienMesHeures = it; vm.refreshMesHeures() })
             }
+            LienCoffre(vm, settings)
             if (centreHere || !centre) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Lien avec Centre")

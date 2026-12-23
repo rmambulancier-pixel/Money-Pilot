@@ -5,13 +5,13 @@ import java.io.File
 
 /**
  * Sauvegarde automatique avant migration : la première ouverture par une version qui porte la base en version
- * [VERSION] copie d'abord le fichier de la base et ses journaux (« moneypilot.db.avant-v4 », toujours chiffrés par
+ * [VERSION] copie d'abord le fichier de la base et ses journaux (« moneypilot.db.avant-v5 », toujours chiffrés par
  * SQLCipher, dans le dossier privé de l'application). La copie n'est jamais effacée automatiquement : remise en place
  * des fichiers = retour exact à l'état d'avant. Un marqueur évite de recopier à chaque ouverture ; une nouvelle
  * installation (pas de base) n'a rien à copier.
  */
 object MigrationBackup {
-    const val VERSION = 4
+    const val VERSION = 5
     private val SUFFIXES = listOf("", "-wal", "-shm")
 
     fun marker(dir: File) = File(dir, "${AppDatabase.FILE_NAME}.v$VERSION")

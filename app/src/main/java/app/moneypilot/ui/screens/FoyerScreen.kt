@@ -66,8 +66,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneypilot.AppSettings
+import app.moneypilot.domain.APrevoir
 import app.moneypilot.domain.Alerts
 import app.moneypilot.domain.Boutique
+import app.moneypilot.domain.Echeancier
 import app.moneypilot.domain.Foyer
 import app.moneypilot.domain.Money
 import app.moneypilot.domain.PayCycle
@@ -134,7 +136,11 @@ internal fun LignesDuReste(p: PlanDuMois.Proposition) {
     Ligne("Sur tes comptes", p.disponibleCents)
     if (p.enDirectCents != 0L) Ligne("Paiements pas encore passés", p.enDirectCents)
     if (p.rentreesCents > 0) Ligne("Rentrées sûres d'ici la paie", p.rentreesCents)
-    Ligne("${p.charges.size} prélèvement${if (p.charges.size > 1) "s" else ""} d'ici le ${p.prochainePaie.dayOfMonth}/${p.prochainePaie.monthValue}", -p.chargesCents)
+    val (coffre, prelevements) = p.charges.partition { it.source == Echeancier.Source.COFFRE }
+    Ligne("${prelevements.size} prélèvement${if (prelevements.size > 1) "s" else ""} d'ici le ${p.prochainePaie.dayOfMonth}/${p.prochainePaie.monthValue}", -prelevements.sumOf { it.amountCents })
+    if (coffre.isNotEmpty()) Ligne("${coffre.size} paiement${if (coffre.size > 1) "s" else ""} noté${if (coffre.size > 1) "s" else ""} dans Coffre", -coffre.sumOf { it.amountCents })
+    if (p.prevuesCents > 0) Ligne((p.prevues.singleOrNull()?.name ?: "${p.prevues.size} dépenses prévues") +
+        if (p.prevuesCents < p.prevues.sumOf(APrevoir::reste)) ", épargne déduite" else "", -p.prevuesCents)
     if (p.reserveCents > 0) Ligne("Réserve d'avant la paie, gardée", -p.reserveCents)
     if (p.epargneCents > 0) Ligne("Épargne", -p.epargneCents)
 }
@@ -164,7 +170,7 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
         value = withContext(Dispatchers.Default) {
             val h = Foyer.Analyse.habitudes(wallets, txs, t.vie, cycle.paydays, today)
             val aVirer = etal?.let { Boutique.build(it, txs, cats, today, settings.marginParams)?.enAttente } ?: 0L
-            Analyse(h, Foyer.Analyse.leviers(t.situation, h, wallets, txs, cats, today, aVirer, cycle.paydays.isNotEmpty()),
+            Analyse(h, Foyer.Analyse.leviers(t.situation, h, wallets, txs, cats, today, aVirer, cycle.paydays.isNotEmpty(), t.prevoir.couvertCents),
                 Foyer.Analyse.anglesMorts(foyer, wallets, txs, cats, today, links))
         }
     }
@@ -202,6 +208,9 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
 
             item { SectionTitle("Jusqu'au ${PayCycle.short(s.fin)}", "Plan du mois") { vm.push(Route.Plan) } }
             item { ResteCard(t, today) { x -> settings.echeancierExclus = settings.echeancierExclus + Possibles.exclusion(x); vm.reglagesModifies() } }
+
+            item { SectionTitle("À prévoir", "Tout voir") { vm.push(Route.Prevoir) } }
+            item { PrevoirResume(t.prevoir, today) { vm.push(Route.Prevoir) } }
 
             val leviers = analyse?.leviers.orEmpty()
             if (leviers.isNotEmpty() && s.verdict != null && s.verdict != Rythme.Verdict.TIENT) {
@@ -252,7 +261,7 @@ private fun ResteCard(t: Tableau.Resultat, today: LocalDate, onIgnorer: (Possibl
         LignesDuReste(p)
         HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (p.deficit) "Il manque pour les prélèvements" else "Reste pour vivre", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(if (p.deficit) "Il manque pour tout payer" else "Reste pour vivre", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text(Money.format(if (p.deficit) -p.vieCouranteCents else p.vieCouranteCents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 color = verdictColor(s.verdict))
         }
@@ -274,6 +283,9 @@ private fun ResteCard(t: Tableau.Resultat, today: LocalDate, onIgnorer: (Possibl
             Text(if (apres >= 0) "Si tout tombe, il reste ${Resume.euros(apres)}." else "Si tout tombe, il manque ${Money.formatWhole(-apres)}.",
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
+        val inconnus = t.coffreNonComptes.filter { it.ecart == Echeancier.Ecart.MONTANT_INCONNU }
+        if (inconnus.isNotEmpty()) Text("À payer aussi, sans montant dans Coffre : ${inconnus.joinToString(", ") { it.label }}.",
+            style = MaterialTheme.typography.bodySmall, color = soft, modifier = Modifier.padding(top = 4.dp))
         if (s.suivantes.isNotEmpty() && s.resteCents > 0) {
             Text("Semaines suivantes", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
             s.suivantes.forEach { e ->
@@ -288,6 +300,23 @@ private fun ResteCard(t: Tableau.Resultat, today: LocalDate, onIgnorer: (Possibl
             (if (libres >= 10_00) "Virements reçus et ventes : environ ${Money.formatWhole(libres)} par semaine d'habitude" else "Un virement habituel est repéré d'ici là") +
                 ". Sans date sûre, ils ne sont pas comptés : ils s'ajouteront à leur arrivée.",
             style = MaterialTheme.typography.bodySmall, color = soft, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Dépenses à prévoir, en deux lignes : le montant par paie et la prochaine date. */
+@Composable
+private fun PrevoirResume(b: APrevoir.Bilan, today: LocalDate, onClick: () -> Unit) {
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), onClick = onClick) {
+        if (b.vide) {
+            Text("Noël, anniversaires, rentrée, vétérinaire", style = MaterialTheme.typography.titleSmall)
+            Text("Note-les une fois : MoneyPilot calcule ce qu'il faut mettre de côté à chaque paie.", style = MaterialTheme.typography.bodySmall, color = soft)
+            return@MpCard
+        }
+        Text(if (b.effort.parPaieCents > 0) "${Money.formatWhole(b.effort.parPaieCents)} à mettre de côté à chaque paie" else "Rien à mettre de côté pour l'instant", style = MaterialTheme.typography.titleSmall)
+        b.depenses.firstOrNull { APrevoir.reste(it) > 0 }?.let { e ->
+            Text("Prochaine dépense : ${e.name}, ${Money.formatWhole(APrevoir.reste(e))}, ${APrevoir.quand(APrevoir.date(e), today)}.", style = MaterialTheme.typography.bodySmall, color = soft)
+        }
     }
 }
 

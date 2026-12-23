@@ -6,6 +6,7 @@ import app.moneypilot.data.backup.BackupFile
 import app.moneypilot.data.backup.BackupMapper
 import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryEntity
+import app.moneypilot.data.db.PlannedExpenseEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
@@ -91,6 +92,21 @@ class BackupTest {
 
         val wrongSign = sample().let { it.copy(transactions = it.transactions + TransactionEntity(9, 1, 500, TxKind.EXPENSE, null, "x", "", 1)) }
         assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(BackupMapper.toFile(wrongSign, "0.2.0", 1L)) }
+    }
+
+    /** Dépenses à prévoir (0.24.0) : sauvegardées et restaurées ; une sauvegarde plus ancienne se lit toujours. */
+    @Test fun depenses_a_prevoir_aller_retour() {
+        val l = listOf(PlannedExpenseEntity(4, "Noël", 300_00, 21_000, true, 40_00, null, 280_00),
+            PlannedExpenseEntity(9, "Assurance chat", 240_00, 21_100, false, 0, "ASSUREUR CHAT", null))
+        val f = BackupMapper.toFile(sample().copy(planned = l), "0.24.0", 1L)
+        val json = BackupFile.json.encodeToString(BackupFile.serializer(), f)
+        assertEquals(l, BackupMapper.toContent(BackupFile.json.decodeFromString(BackupFile.serializer(), json)).planned)
+        val ancienne = json.replace(Regex(""","planned":\[.*?]"""), "")
+        assertEquals(false, "planned" in ancienne)
+        assertEquals(emptyList<PlannedExpenseEntity>(), BackupMapper.toContent(BackupFile.json.decodeFromString(BackupFile.serializer(), ancienne)).planned)
+        listOf(l + l[0].copy(name = "Doublon"), listOf(l[0].copy(amountCents = 0)), listOf(l[0].copy(paidCents = -1))).forEach {
+            assertThrows(BackupCrypto.InvalidBackupException::class.java) { BackupMapper.toContent(BackupMapper.toFile(sample().copy(planned = it), "0.24.0", 1L)) }
+        }
     }
 
     @Test fun version_future_refusee() {

@@ -18,7 +18,7 @@ object AiPrompts {
     /** Résumé chiffré compact des finances, base de toutes les questions. */
     fun context(
         wallets: List<WalletEntity>, cats: List<CategoryEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
-        rythme: Rythme.Situation? = null, foyer: Foyer = Foyer(),
+        rythme: Rythme.Situation? = null, foyer: Foyer = Foyer(), tableau: Tableau.Resultat? = null,
     ): String {
         val name = cats.associate { it.id to it.name }
         val active = txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER }
@@ -46,8 +46,11 @@ object AiPrompts {
         if (merchants.isNotEmpty()) sb.append("30 derniers jours, principaux commerces : $merchants\n")
         val rec = Insights.recurring(txs, today).take(10)
         if (rec.isNotEmpty()) sb.append("Dépenses mensuelles régulières : ").append(rec.joinToString(", ") { "${it.label.take(30)} ${m(it.monthlyCents)}" }).append('\n')
+        val aVenir = tableau?.aVenir().orEmpty()
         val up = FinanceEngine.upcoming(rules, txs, today, limit = 6, hideMissed = true)
-        if (up.isNotEmpty()) sb.append("Échéances à venir : ").append(up.joinToString(", ") { "${it.rule.label} ${m(it.rule.amountCents)} le ${it.date}" }).append('\n')
+        if (aVenir.isNotEmpty()) sb.append("Échéances d'ici ${Rythme.jusque(tableau!!.situation)} : ").append(aVenir.take(12).joinToString(", ") { (d, nom, c) -> "$nom ${m(c)} le $d" }).append('\n')
+        else if (up.isNotEmpty()) sb.append("Échéances à venir : ").append(up.joinToString(", ") { "${it.rule.label} ${m(it.rule.amountCents)} le ${it.date}" }).append('\n')
+        tableau?.let { APrevoir.resume(it.prevoir, today) }?.let { sb.append("Dépenses à prévoir : $it\n") }
         return sb.toString()
     }
 

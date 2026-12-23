@@ -118,6 +118,8 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
             aVirerCents: Long = 0,
             /** Paie mensuelle repérée dans l'historique. */
             salarie: Boolean = false,
+            /** Part de l'épargne déjà promise aux dépenses prévues d'ici la paie (APrevoir) : elle ne se dépense pas deux fois. */
+            epargnePromiseCents: Long = 0,
         ): List<Levier> = buildList {
             if (aVirerCents >= 5_00) add(Levier(Cible.BOUTIQUE, "Ventes à virer",
                 "D'après Étal, vendues et pas encore arrivées sur un compte. L'argent se débloque une fois le colis accepté.", aVirerCents))
@@ -132,7 +134,7 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
                     " Arrêté ou mis en pause avant sa date, un abonnement n'est pas prélevé.",
                 abos.sumOf { it.amountCents }))
             val soldes = FinanceEngine.balances(wallets, txs)
-            val epargne = wallets.filter { !it.archived && it.type == WalletType.EPARGNE }.sumOf { (soldes[it.id] ?: 0L).coerceAtLeast(0) }
+            val epargne = wallets.filter { !it.archived && it.type == WalletType.EPARGNE }.sumOf { (soldes[it.id] ?: 0L).coerceAtLeast(0) } - epargnePromiseCents
             if (epargne >= 10_00) add(Levier(Cible.EPARGNE, "Épargne disponible", "Un virement vers le compte courant couvre tout ou partie du manque.", epargne))
             // Seulement tant qu'il reste de quoi en faire : sinon le conseil promettrait plus d'argent qu'il n'y en a.
             if (h != null && h.petitsParSemaine >= 3 && h.petitsCentsParSemaine * s.jours / 7 <= s.resteCents) add(Levier(Cible.PETITS_ACHATS, "Un petit achat sur deux",
