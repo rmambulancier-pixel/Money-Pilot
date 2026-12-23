@@ -36,7 +36,7 @@ class QuestionEngine(
 
     data class Answer(val text: String, val understood: Boolean)
 
-    enum class Intent { SPENT, EARNED, BUDGET_LEFT, LEFT_TO_LIVE, BALANCE, SAFE_PER_DAY, TOP, UPCOMING, COMPARE, SAVINGS_RATE, HOLDS, WEEK_LEFT }
+    enum class Intent { SPENT, EARNED, BUDGET_LEFT, LEFT_TO_LIVE, BALANCE, SAFE_PER_DAY, TOP, UPCOMING, COMPARE, SAVINGS_RATE, HOLDS, WEEK_LEFT, PLANNED }
 
     companion object {
         private val QUESTION_START = Regex(
@@ -61,6 +61,7 @@ class QuestionEngine(
             "Où part mon argent cette année ?",
             "Comparé au mois dernier ?",
             "Prochaines échéances ?",
+            "Qu'est-ce que je dois prévoir ?",
         )
     }
 
@@ -79,6 +80,7 @@ class QuestionEngine(
             Intent.SAFE_PER_DAY -> safePerDay()
             Intent.HOLDS -> Answer(Rythme.phrase(tableau.situation)?.let { listOfNotNull(it, Possibles.phrase(tableau.situation, tableau.possibles)).joinToString(" ") } ?: "Il me faut au moins ${Rythme.SEMAINES_MIN} semaines de dépenses pour connaître le rythme du foyer.", true)
             Intent.WEEK_LEFT -> Answer(Rythme.phraseSemaine(tableau.situation), true)
+            Intent.PLANNED -> planned()
             Intent.BALANCE -> balance(q)
             Intent.TOP -> top(range)
             Intent.UPCOMING -> upcoming()
@@ -91,6 +93,7 @@ class QuestionEngine(
 
     private fun detectIntent(q: String): Intent? = when {
         has(q, "TIENT", "TENIR", "TIENDRA", "TIENDRONS", "JUSQU A QUAND") -> Intent.HOLDS
+        has(q, "PREVOIR", "METTRE DE COTE", "GROSSE DEPENSE", "GROSSES DEPENSES") -> Intent.PLANNED
         has(q, "PAR JOUR", "QUOTIDIEN") -> Intent.SAFE_PER_DAY
         has(q, "ENVELOPPE") || (has(q, "RESTE") && has(q, "SEMAINE") && !has(q, "BUDGET") && detectCategory(q) == null) -> Intent.WEEK_LEFT
         has(q, "RESTE A VIVRE") -> Intent.LEFT_TO_LIVE
@@ -178,14 +181,18 @@ class QuestionEngine(
 
     private fun leftToLive(): Answer {
         val s = tableau.situation
-        if (s.tresorerieCents <= 0) return Answer("Rien de sûr : ${Money.format(tableau.safe.billsCents)} de prélèvements à venir pour " +
+        val retire = tableau.dejaRetire()
+        if (s.tresorerieCents <= 0) return Answer("Rien de sûr : ${retire.joinToString(", ").ifEmpty { "plus rien de disponible" }}, pour " +
             "${Money.format(tableau.disponibleCents)} sur les comptes.", true)
         val reserve = s.tresorerieCents - s.resteCents
         val detail = listOfNotNull("${Money.format(tableau.disponibleCents)} sur les comptes",
-            if (tableau.safe.billsCents > 0) "${Money.format(tableau.safe.billsCents)} de prélèvements à venir déduits" else null,
+            if (retire.isNotEmpty()) "moins ${retire.joinToString(", ")}" else null,
             if (reserve > 0) "${Money.format(reserve)} de réserve gardés" else null).joinToString(", ")
         return Answer("Il reste ${Money.format(s.resteCents)} pour vivre jusqu'au ${PayCycle.short(s.fin)}, soit ${Money.format(s.parJourCents)} par jour : $detail.", true)
     }
+
+    private fun planned() = Answer(APrevoir.resume(tableau.prevoir, today)
+        ?: "Rien n'est noté dans « À prévoir ». Ajoute Noël, les anniversaires ou la rentrée : je calculerai ce qu'il faut mettre de côté à chaque paie.", true)
 
     private fun safePerDay(): Answer {
         val s = tableau.safe
@@ -226,6 +233,13 @@ class QuestionEngine(
     }
 
     private fun upcoming(): Answer {
+        // Tout ce qui est compté d'ici la paie : échéances saisies ou repérées, paiements de Coffre, dépenses prévues.
+        val comptees = tableau.aVenir()
+        if (comptees.isNotEmpty()) {
+            val n = comptees.size - 8
+            return Answer("Jusqu'au ${PayCycle.short(tableau.situation.fin)} :\n" + comptees.take(8).joinToString("\n") { (d, nom, c) -> "• ${d.dayOfMonth}/${d.monthValue} $nom : ${Money.format(c, signed = true)}" } +
+                if (n > 0) "\n$n de plus dans Échéances." else "", true)
+        }
         val up = FinanceEngine.upcoming(rules, txs, today, limit = 6, hideMissed = true)
         if (up.isEmpty()) return Answer("Aucune échéance à venir. Ajoute loyer, abonnements ou crédits dans Échéances.", true)
         return Answer("Prochaines échéances :\n" + up.joinToString("\n") {

@@ -139,10 +139,12 @@ object Resume {
     fun details(t: Tableau.Resultat, wallets: List<WalletEntity>, links: List<BankLinkEntity>, now: Instant, zone: ZoneId): List<Detail> = buildList {
         val s = t.situation
         add(Detail("Échéance", jourMois(s.fin)))
-        val prelevements = t.echeances.filter { it.sortie }
+        val prelevements = t.echeances.filter { it.sortie && it.source != Echeancier.Source.COFFRE }
         // Arrondi à l'euro supérieur : le total déduit n'est jamais minoré.
         add(Detail("Prélèvements déduits", if (prelevements.isEmpty()) "aucun" else euros(prelevements.sumOf { it.amountCents } + 99)))
         prelevements.minByOrNull { it.date }?.let { add(Detail("Prochain prélèvement", jourMois(it.date))) }
+        // Paiements de Coffre et dépenses prévues : un total, ni nom ni date.
+        (t.coffreCents + t.prevoir.avantCents).takeIf { it > 0 }?.let { add(Detail("Autres dépenses déduites", euros(it + 99))) }
         t.safe.next?.let { n -> add(Detail("Salaire attendu", paieAttendue(n) + if (n.late) ", en retard" else "", if (n.late) Ton.ORANGE else Ton.NORMAL)) }
         val garde = t.epargnePrevueCents > 0 || s.tresorerieCents > s.resteCents
         add(Detail("Marge de sécurité", if (garde) "argent gardé à part, non compté" else "aucune, tout est compté"))

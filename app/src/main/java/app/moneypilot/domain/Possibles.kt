@@ -33,9 +33,6 @@ object Possibles {
     )
 
     private val RETOURS = listOf("REFUND", "REJET", "RETOUR", "ANNULATION", "REMBOURSEMENT")
-    /** Mots sans valeur pour reconnaître un marchand. */
-    private val GENERIQUES = setOf("PRLV", "PRELEVEMENT", "SEPA", "FACT", "FACTURE", "FROM", "VIREMENT", "PAIEMENT", "CARTE", "VOTRE", "ABONNEMENT", "MOBILE",
-        "TELECOM", "PAYMENT", "SAS", "SARL", "COM", "WWW") + RETOURS
     /** Un prélèvement attendu reste annoncé quelques jours après sa date ; sa facture n'est « manquante » que bien après. */
     private const val RETARD_JOURS = 5L
     private const val MANQUE_JOURS = 12L
@@ -46,8 +43,7 @@ object Possibles {
     private const val REGLEMENT_JOURS = 20L
 
     private fun jour(t: TransactionEntity) = LocalDate.ofEpochDay(t.dateEpochDay)
-    private fun mots(label: String) = Text.fold(label).split(' ').filter { it.length >= 3 && it.none(Char::isDigit) && it !in GENERIQUES }.toSet()
-    private fun memeMarchand(a: String, b: String) = mots(a).any { it in mots(b) }
+    private fun memeMarchand(a: String, b: String) = Contrats.memeMarchand(a, b)
 
     /** Ce que retient « Ignorer » : ce signalement seulement. Le prélèvement habituel du même contrat reste compté. */
     fun exclusion(p: Possible) = "possible|${p.motif}|${p.key}|${p.date}"

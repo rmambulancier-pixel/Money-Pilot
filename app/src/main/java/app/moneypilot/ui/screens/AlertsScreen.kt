@@ -57,10 +57,11 @@ fun rememberAlerts(vm: MainViewModel): List<Alerts.Alert> {
     val cycle by vm.cycle.collectAsStateWithLifecycle()
     val paie by vm.mesHeures.collectAsStateWithLifecycle()
     val tableau by vm.tableau.collectAsStateWithLifecycle()
-    return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle, paie, tableau) {
+    val coffre by vm.coffrePayments.collectAsStateWithLifecycle()
+    return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle, paie, tableau, coffre) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle, paie,
-                vm.settings?.echeancierExclus.orEmpty(), tableau?.situation, tableau?.possibles.orEmpty())
+                vm.settings?.echeancierExclus.orEmpty(), tableau?.situation, tableau?.possibles.orEmpty(), tableau?.prevoir, coffre)
         }
     }.value
 }
@@ -74,7 +75,7 @@ fun levelColor(l: Alerts.Level): Color = when (l) {
 
 private fun icon(k: Alerts.Kind): ImageVector = when (k) {
     Alerts.Kind.RHYTHM, Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> Icons.Filled.Warning
-    Alerts.Kind.BILL, Alerts.Kind.PAY, Alerts.Kind.RETURNED -> MpIcons.Calendar
+    Alerts.Kind.BILL, Alerts.Kind.PAY, Alerts.Kind.RETURNED, Alerts.Kind.PLANNED -> MpIcons.Calendar
     Alerts.Kind.BUDGET -> MpIcons.BarChart
     Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> MpIcons.Sparkle
     Alerts.Kind.SAVINGS -> MpIcons.Flag
@@ -110,6 +111,7 @@ fun AlertsScreen(vm: MainViewModel) {
     val list = rememberAlerts(vm)
     fun open(a: Alerts.Alert) = when (a.kind) {
         Alerts.Kind.RHYTHM, Alerts.Kind.RETURNED -> vm.push(Route.Foyer)
+        Alerts.Kind.PLANNED -> vm.push(Route.Prevoir)
         Alerts.Kind.BUDGET -> vm.selectTab(Tab.BUDGETS)
         Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> vm.push(Route.Subscriptions)
         Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> vm.push(Route.Forecast)
@@ -120,6 +122,7 @@ fun AlertsScreen(vm: MainViewModel) {
     }
     fun action(k: Alerts.Kind) = when (k) {
         Alerts.Kind.RHYTHM, Alerts.Kind.RETURNED -> "Voir le budget du foyer"
+        Alerts.Kind.PLANNED -> "Voir les dépenses à prévoir"
         Alerts.Kind.BUDGET -> "Voir les budgets"
         Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> "Voir les abonnements"
         Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> "Voir le solde prévu"

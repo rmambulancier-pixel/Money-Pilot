@@ -191,6 +191,42 @@ interface GoalDao {
 }
 
 @Dao
+interface PlannedExpenseDao {
+    @Query("SELECT * FROM planned_expenses ORDER BY date_epoch_day, id")
+    fun observeAll(): Flow<List<PlannedExpenseEntity>>
+
+    @Query("SELECT * FROM planned_expenses ORDER BY date_epoch_day, id")
+    suspend fun getAll(): List<PlannedExpenseEntity>
+
+    @Upsert
+    suspend fun upsert(e: PlannedExpenseEntity)
+
+    @Query("DELETE FROM planned_expenses WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(list: List<PlannedExpenseEntity>)
+
+    @Query("DELETE FROM planned_expenses")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CoffrePaymentDao {
+    @Query("SELECT * FROM coffre_payments ORDER BY date_epoch_day, cle")
+    fun observeAll(): Flow<List<CoffrePaymentEntity>>
+
+    @Query("SELECT * FROM coffre_payments ORDER BY date_epoch_day, cle")
+    suspend fun getAll(): List<CoffrePaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(list: List<CoffrePaymentEntity>)
+
+    @Query("DELETE FROM coffre_payments")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface CategoryRuleDao {
     @Query("SELECT * FROM category_rules")
     fun observeAll(): Flow<List<CategoryRuleEntity>>

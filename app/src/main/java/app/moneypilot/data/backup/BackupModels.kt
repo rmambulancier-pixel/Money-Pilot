@@ -4,6 +4,7 @@ import app.moneypilot.data.db.BudgetEntity
 import app.moneypilot.data.db.CategoryEntity
 import app.moneypilot.data.db.CategoryRuleEntity
 import app.moneypilot.data.db.GoalEntity
+import app.moneypilot.data.db.PlannedExpenseEntity
 import app.moneypilot.data.db.RecurringRuleEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
@@ -31,6 +32,8 @@ data class BackupFile(
     val rules: List<BRule>,
     val goals: List<BGoal> = emptyList(),
     val categoryRules: List<BCategoryRule> = emptyList(),
+    /** Dépenses à prévoir (depuis la 0.24.0 ; absentes des sauvegardes plus anciennes, ignorées par les versions d'avant). */
+    val planned: List<BPlanned> = emptyList(),
     /** Réglages utiles à la restauration (portefeuille d'épargne, ville de recherche…). */
     val settings: Map<String, String> = emptyMap(),
 ) {
@@ -50,6 +53,10 @@ data class BackupFile(
     val externalId: String? = null, val importSource: String? = null,
 )
 @Serializable data class BGoal(val id: Long, val name: String, val targetCents: Long, val walletId: Long?, val savedCents: Long, val deadlineEpochDay: Long?, val archived: Boolean)
+@Serializable data class BPlanned(
+    val id: Long, val name: String, val amountCents: Long, val dateEpochDay: Long, val yearly: Boolean = true,
+    val paidCents: Long = 0, val merchant: String? = null, val lastCents: Long? = null,
+)
 @Serializable data class BCategoryRule(val id: Long, val pattern: String, val categoryId: Long, val updatedAt: Long)
 @Serializable data class BBudget(val id: Long, val categoryId: Long, val monthlyLimitCents: Long)
 @Serializable data class BRule(
@@ -65,6 +72,7 @@ data class BackupContent(
     val rules: List<RecurringRuleEntity>,
     val goals: List<GoalEntity> = emptyList(),
     val categoryRules: List<CategoryRuleEntity> = emptyList(),
+    val planned: List<PlannedExpenseEntity> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
 )
 
@@ -87,6 +95,7 @@ object BackupMapper {
         },
         goals = c.goals.map { BGoal(it.id, it.name, it.targetCents, it.walletId, it.savedCents, it.deadlineEpochDay, it.archived) },
         categoryRules = c.categoryRules.map { BCategoryRule(it.id, it.pattern, it.categoryId, it.updatedAt) },
+        planned = c.planned.map { BPlanned(it.id, it.name, it.amountCents, it.dateEpochDay, it.yearly, it.paidCents, it.merchant, it.lastCents) },
         settings = c.settings,
     )
 
@@ -144,7 +153,11 @@ object BackupMapper {
         val catRules = f.categoryRules.map { CategoryRuleEntity(it.id, it.pattern, it.categoryId, it.updatedAt) }
             .filter { it.categoryId in catIds }
 
-        return BackupContent(wallets, categories, transactions, budgets, rules, goals, catRules, f.settings)
+        val planned = f.planned.map { PlannedExpenseEntity(it.id, it.name, it.amountCents, it.dateEpochDay, it.yearly, it.paidCents, it.merchant, it.lastCents) }
+        planned.forEach { if (it.amountCents <= 0 || it.paidCents < 0) fail("Dépense à prévoir « ${it.name} » avec un montant invalide.") }
+        if (planned.map { it.id }.toSet().size != planned.size) fail("Identifiants de dépense à prévoir en double.")
+
+        return BackupContent(wallets, categories, transactions, budgets, rules, goals, catRules, planned, f.settings)
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String): E? =

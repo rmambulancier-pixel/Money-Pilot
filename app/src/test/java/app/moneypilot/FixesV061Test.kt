@@ -48,9 +48,9 @@ class FixesV061Test {
     }
 
     @Test fun regle_apprise_respecte_le_sens() {
-        val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L), listOf("CAMILLE LAMBERT" to 21L), expenseCategoryIds = setOf(20L))
-        assertEquals(21L, c.guess("Camille Lambert From Camille P", expense = false))
-        assertEquals(20L, c.guess("Camille Lambert To CAMILLE ROSE", expense = true))
+        val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L), listOf("SACHA LAMBERT" to 21L), expenseCategoryIds = setOf(20L))
+        assertEquals(21L, c.guess("Sacha Lambert From Sacha P", expense = false))
+        assertEquals(20L, c.guess("Sacha Lambert To SACHA ROSE", expense = true))
     }
 
     @Test fun mots_cles_corriges() {

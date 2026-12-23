@@ -293,8 +293,15 @@ fun ScheduleScreen(vm: MainViewModel) {
     val today = remember { java.time.LocalDate.now() }
     val catsCal by vm.categories.collectAsStateWithLifecycle()
     var exclus by remember { mutableStateOf(vm.settings?.echeancierExclus.orEmpty()) }
-    val calendrier = remember(rules, txs, wallets, catsCal, exclus) { app.moneypilot.domain.Echeancier.calendrier(wallets, txs, rules, today, catsCal, exclus) }
-    val manques = remember(rules, txs, wallets, catsCal, exclus) { app.moneypilot.domain.Echeancier.manques(wallets, txs, rules, today, cats = catsCal, exclus = exclus) }
+    val coffre by vm.coffrePayments.collectAsStateWithLifecycle()
+    val lecture by vm.coffreLecture.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshCoffre(minAgeMillis = 5 * 60_000L) }
+    val calendrier = remember(rules, txs, wallets, catsCal, exclus, coffre) { app.moneypilot.domain.Echeancier.calendrier(wallets, txs, rules, today, catsCal, exclus, coffre) }
+    val manques = remember(rules, txs, wallets, catsCal, exclus, coffre) { app.moneypilot.domain.Echeancier.manques(wallets, txs, rules, today, cats = catsCal, exclus = exclus, coffre = coffre) }
+    // Dépenses à prévoir des 31 prochains jours, et totaux d'ici la paie : les mêmes que sur l'accueil.
+    val tableau by vm.tableau.collectAsStateWithLifecycle()
+    val prevues = tableau?.prevoir?.dansLes(app.moneypilot.domain.Echeancier.HORIZON_JOURS, today).orEmpty()
+    val ecartes = remember(rules, txs, wallets, catsCal, exclus, coffre) { app.moneypilot.domain.Echeancier.ecartes(wallets, txs, rules, today, catsCal, exclus, coffre) }
     val suspicious = remember(rules, txs, cats) { app.moneypilot.domain.Insights.suspiciousRules(rules, txs, cats, java.time.LocalDate.now()) }
 
     Scaffold(
@@ -306,18 +313,30 @@ fun ScheduleScreen(vm: MainViewModel) {
         app.moneypilot.ui.components.MpLazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item { MonthSelector(month, period, vm.currentMonth()) { vm.setMonth(it) } }
             item {
+                // Mois en cours : tout ce qui est compté d'ici la paie, repéré ou noté dans Coffre compris. Autres mois : les échéances saisies.
+                val t = tableau?.takeIf { month == vm.currentMonth() }
+                val aPayer = t?.let { x -> x.echeances.filter { it.sortie }.sumOf { it.amountCents } + x.prevoir.avant.sumOf(app.moneypilot.domain.APrevoir::reste) } ?: forecast.pendingExpenseCents
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    app.moneypilot.ui.components.StatCard("Reste à payer", Money.format(forecast.pendingExpenseCents), Modifier.weight(1f), color = expenseColor())
+                    app.moneypilot.ui.components.StatCard("Reste à payer", Money.format(aPayer), Modifier.weight(1f), color = expenseColor())
                     app.moneypilot.ui.components.StatCard("Reste à recevoir", Money.format(forecast.pendingIncomeCents), Modifier.weight(1f), color = incomeColor())
                 }
             }
             item { SectionTitle("31 prochains jours") }
-            if (calendrier.isEmpty()) item {
+            if (calendrier.isEmpty() && prevues.isEmpty()) item {
                 Text("Rien d'attendu sur les comptes courants.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (calendrier.isNotEmpty()) item {
+            if (calendrier.isNotEmpty() || prevues.isNotEmpty()) item {
                 app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
-                    calendrier.forEach { l ->
+                    (calendrier.map { it.date to it } + prevues.map { app.moneypilot.domain.APrevoir.date(it) to it }).sortedBy { it.first }.forEach { (_, l) ->
+                        if (l is app.moneypilot.data.db.PlannedExpenseEntity) app.moneypilot.ui.components.LignePrevue(l.name, "${app.moneypilot.domain.APrevoir.date(l).frShort()} · à prévoir",
+                            Money.format(-app.moneypilot.domain.APrevoir.reste(l), signed = true), expenseColor(), actions = listOf("Modifier" to { vm.push(Route.PrevoirEditor(l.id)) }))
+                        if (l !is app.moneypilot.domain.Echeancier.Ligne) return@forEach
+                        if (l.source == app.moneypilot.domain.Echeancier.Source.COFFRE) {
+                            LigneCoffre(l, today, vm, wallets.firstOrNull { it.id == l.walletId }?.name, manques.firstOrNull { it.ligne == l }?.manqueCents) {
+                                exclus = vm.settings?.echeancierExclus.orEmpty()
+                            }
+                            return@forEach
+                        }
                         val repere = l.source == app.moneypilot.domain.Echeancier.Source.REPEREE
                         val nom = if (repere) app.moneypilot.domain.Contrats.nom(l.label) else l.label
                         // Un même prélèvement revient parfois deux fois en 31 jours : ses actions sont sur la première ligne.
@@ -338,6 +357,25 @@ fun ScheduleScreen(vm: MainViewModel) {
                         )
                     }
                 }
+            }
+            // Écartés à la main : montrés, avec de quoi revenir en arrière.
+            if (ecartes.isNotEmpty()) item {
+                app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), padding = 4.dp) {
+                    Text("Non comptés, à ta demande", Modifier.padding(start = 16.dp, top = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ecartes.forEach { l ->
+                        val nom = if (l.source == app.moneypilot.domain.Echeancier.Source.REPEREE) app.moneypilot.domain.Contrats.nom(l.label) else l.label
+                        app.moneypilot.ui.components.LignePrevue(nom, l.date.frShort(), if (l.amountCents == 0L) "?" else Money.format(-l.amountCents, signed = true), MaterialTheme.colorScheme.onSurfaceVariant,
+                            actions = listOf("Recompter" to {
+                                exclus = exclus - app.moneypilot.domain.Echeancier.exclusionDe(l)
+                                vm.settings?.echeancierExclus = exclus
+                                vm.reglagesModifies()
+                                vm.toast("« $nom » est de nouveau compté")
+                            }))
+                    }
+                }
+            }
+            if (lecture) item {
+                Text("Lecture de Coffre…", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (suspicious.isNotEmpty()) item {
                 app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

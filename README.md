@@ -3,7 +3,19 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.23.0**
+Version actuelle : **0.24.0**
+
+## Nouveautés de la v0.24.0 (à prévoir, et Coffre)
+
+- « À prévoir » (Plus, Planifier ; Budget du foyer ; accueil) : ce qui tombe à une date connue sans revenir tous les mois, comme Noël, les anniversaires, la rentrée, le vétérinaire ou une assurance payée à l'année. MoneyPilot calcule le plus petit montant à mettre de côté à chaque paie pour payer chaque dépense à sa date, dit ce que cela demande par semaine, et montre l'année mois par mois. L'épargne compte comme réserve, ou non, au choix.
+- D'ici la paie, une dépense prévue est retirée de ce qu'il reste, une seule fois, sauf la part que l'épargne couvre. Le Plan du mois propose de mettre de côté ce qu'elles demandent, sans dépasser ce que permet le rythme habituel.
+- Rien n'est inventé : les propositions viennent du foyer saisi (nombre de personnes, enfants, animaux) et des grosses factures passées une seule fois en douze mois, avec leur montant réel ; c'est à l'utilisateur d'ajouter celles qui reviendront. Une dépense annuelle passée est reportée à l'année suivante ; pour une facture, le paiement au même marchand suffit.
+- Rappels deux semaines avant, puis trois jours avant. Sur l'écran verrouillé : « Budget du foyer », rien d'autre.
+- Coffre (2.1 et plus, `docs/echange-coffre.md`), si l'utilisateur active le lien dans Coffre : ses paiements à faire entrent dans les 31 prochains jours et dans ce qu'il reste, sans toucher aux soldes ni créer d'opération. Une dépense déjà attendue au même moment n'est comptée qu'une fois, au montant exact de Coffre. Sans montant, elle est montrée, jamais comptée ; déjà passée en banque, elle est signalée à cocher dans Coffre.
+- « Importer un relevé » propose les relevés de compte rangés dans Coffre, avec l'aperçu habituel. L'empreinte du fichier évite de proposer deux fois le même.
+- Échéances : dépenses prévues dans les 31 prochains jours ; « Reste à payer » du mois en cours compte tout ce qui est attendu d'ici la paie, et plus seulement les échéances saisies ; un prélèvement écarté par erreur se recompte d'un geste. « Prochaines échéances ? » répond avec la même liste.
+- « Effacer toutes les données » efface aussi les réglages qui les décrivaient (plan du mois, foyer, prélèvements écartés).
+- Base en version 5 : deux tables ajoutées (`planned_expenses`, `coffre_payments`), rien d'autre ne change ; copie automatique de la base avant la migration (`moneypilot.db.avant-v5`). Une base passée en version 5 ne s'ouvre plus avec une version antérieure de MoneyPilot. Les dépenses à prévoir sont dans la sauvegarde chiffrée.
 
 ## Nouveautés de la v0.23.0 (prélèvements mieux comptés)
 

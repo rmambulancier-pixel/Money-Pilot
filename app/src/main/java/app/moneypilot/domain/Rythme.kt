@@ -271,7 +271,7 @@ object Rythme {
         if (s.verdict == Verdict.TIENT) return "En restant autour de ${Money.formatWhole(b.semaineCents)} par semaine, l'habitude du foyer, ça tient jusqu'à ${jusque(s)}" +
             if (s.margeCents >= 10_00) ", avec ${Resume.euros(s.margeCents)} de marge." else "."
         val constat = when {
-            s.tresorerieCents < 0 -> "Les prélèvements à venir prennent tout ce qu'il y a sur les comptes."
+            s.tresorerieCents < 0 -> "Ce qui est à payer d'ici là prend tout ce qu'il y a sur les comptes."
             s.resteCents < 1_00 -> "Il ne reste presque rien pour ${n(s.jours, "jour")}."
             s.resteCents < b.jourCents -> "Il reste ${Resume.euros(s.resteCents)} pour ${n(s.jours, "jour")}, moins d'une journée habituelle (${Money.formatWhole(b.jourCents)})."
             s.joursSansRien >= 2 -> "Au rythme habituel ($habitude), plus rien ${jour(s.rupture!!, s.today)}, ${s.joursSansRien} jours avant ${jusque(s)}."

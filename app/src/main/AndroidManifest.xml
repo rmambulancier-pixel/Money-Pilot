@@ -20,6 +20,8 @@
         <package android:name="fr.centre.app" />
         <!-- MesHeures : net attendu des relevés (content://com.mesheures.app.resume/paie). -->
         <package android:name="com.mesheures.app" />
+        <!-- Coffre : paiements à faire et relevés de compte, si l'utilisateur active le lien dans Coffre. -->
+        <package android:name="fr.coffre.app" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

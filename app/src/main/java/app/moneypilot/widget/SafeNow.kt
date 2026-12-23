@@ -28,7 +28,8 @@ object SafeNow {
         val cfg = app.settings.cycleConfig(s.transactions, s.categories)
         val epargne = Tableau.epargneRestante(PlanDuMois.decode(app.settings.planDuMois), s.wallets, s.transactions, today)
         return Now(s, Tableau.calculer(s.wallets, s.transactions, s.rules, s.categories, cfg, today,
-            live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, app.settings.echeancierExclus, epargne))
+            live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, app.settings.echeancierExclus, epargne,
+            s.planned, s.coffre, app.settings.prevoirEpargne))
     }
 
     /**

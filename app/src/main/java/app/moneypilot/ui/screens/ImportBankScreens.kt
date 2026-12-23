@@ -91,17 +91,20 @@ fun ImportScreen(vm: MainViewModel) {
     var busy by remember { mutableStateOf(false) }
     var sections by remember { mutableStateOf<List<app.moneypilot.domain.importing.RevolutStatementParser.Section>?>(null) }
     var pdfSource by remember { mutableStateOf(false) }
+    /** Empreinte du relevé de Coffre en cours de lecture. */
+    var coffreSha by remember { mutableStateOf<String?>(null) }
     val links by vm.bankLinks.collectAsStateWithLifecycle()
     val active = wallets.filter { !it.archived }
     androidx.compose.runtime.LaunchedEffect(active) { if (walletId == null) walletId = active.firstOrNull()?.id }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val wid = walletId
-        if (uri == null || wid == null) return@rememberLauncherForActivityResult
+    /** Lit un relevé et ouvre l'aperçu. [sha] : relevé venu de Coffre. */
+    fun lire(sha: String?, contenu: suspend () -> ByteArray) {
+        val wid = walletId ?: return
         busy = true
+        coffreSha = sha
         scope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                val bytes = contenu()
                 if (app.moneypilot.export.PdfText.isPdf(bytes)) {
                     val text = withContext(Dispatchers.Default) { app.moneypilot.export.PdfText.extract(context, bytes) }
                     if (!app.moneypilot.domain.importing.RevolutPdfParser.looksLikeIt(text))
@@ -124,15 +127,17 @@ fun ImportScreen(vm: MainViewModel) {
                 }
                 val source = if (lines.firstOrNull()?.externalId?.startsWith("ofx") == true) "OFX" else "CSV"
                 val plan = vm.repo.planImport(wid, lines, source)
-                vm.importSession.value = ImportSession("Import ${source}", wid, source, plan)
-                vm.push(Route.ImportPreview)
+                vm.ouvrirApercus(listOf(ImportSession("Import ${source}", wid, source, plan, coffreSha = sha)), sha)
             } catch (e: Exception) {
                 vm.toast(e.message ?: "Fichier illisible")
             } finally { busy = false }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lire(null) { withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } } }
+    }
 
-    sections?.let { secs -> SectionMappingDialog(secs, wallets, links, vm, if (pdfSource) "PDF" else "CSV") { sections = null } }
+    sections?.let { secs -> SectionMappingDialog(secs, wallets, links, vm, if (pdfSource) "PDF" else "CSV", coffreSha) { sections = null } }
     Scaffold(topBar = { BackTopBar("Importer un relevé", vm::pop) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -145,6 +150,15 @@ fun ImportScreen(vm: MainViewModel) {
                 Text("Choisir le fichier")
             }
             if (busy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text("Lecture…") }
+            vm.settings?.let { s ->
+                RelevesCoffre(vm, s, busy || walletId == null) { r ->
+                    lire(r.sha256) {
+                        val doc = withContext(Dispatchers.IO) { app.moneypilot.exchange.CoffreClient.document(context, r) }
+                        doc.valeur ?: throw app.moneypilot.domain.importing.ImportException(
+                            if (doc.etat == app.moneypilot.exchange.CoffreClient.Etat.ILLISIBLE) "Ce relevé n'a pas pu être lu dans Coffre." else doc.etat.phrase)
+                    }
+                }
+            }
             Card {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Ce qui se passe ensuite", style = MaterialTheme.typography.titleSmall)
@@ -165,6 +179,7 @@ private fun SectionMappingDialog(
     links: List<BankLinkEntity>,
     vm: MainViewModel,
     source: String,
+    coffreSha: String?,
     onDone: () -> Unit,
 ) {
     data class Choice(val id: Long?, val label: String)
@@ -210,14 +225,10 @@ private fun SectionMappingDialog(
                             val wid = choice ?: vm.repo.saveWallet(WalletEntity(
                                 name = app.moneypilot.domain.WalletMerge.friendlyName("Revolut", if (sec.name.contains("joint", true)) "joint" else null),
                                 type = if (sec.name.startsWith("Compte d'épargne")) WalletType.EPARGNE else WalletType.COURANT, initialBalanceCents = 0))
-                            sessions += ImportSession("Revolut : ${sec.name}", wid, source, vm.repo.planImport(wid, sec.lines, source))
+                            sessions += ImportSession("Revolut : ${sec.name}", wid, source, vm.repo.planImport(wid, sec.lines, source), coffreSha = coffreSha)
                         }
                         onDone()
-                        if (sessions.isNotEmpty()) {
-                            vm.pendingReviews.value = vm.pendingReviews.value + sessions.drop(1)
-                            vm.importSession.value = sessions.first()
-                            vm.push(Route.ImportPreview)
-                        }
+                        vm.ouvrirApercus(sessions, coffreSha)
                     } catch (e: Exception) { vm.toast(e.message ?: "Erreur") }
                 }
             }) { Text("Continuer") }
@@ -300,6 +311,8 @@ fun ImportPreviewScreen(vm: MainViewModel) {
                             }
                         }
                         vm.toast("${res.inserted} opération(s) ajoutée(s)" + if (res.reconciled > 0) ", ${res.reconciled} rapprochée(s)" else "")
+                        // Relevé de Coffre : traité une fois son dernier compte validé.
+                        s.coffreSha?.let { sha -> if (vm.pendingReviews.value.none { it.coffreSha == sha }) vm.releveTraite(sha) }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(16.dp),

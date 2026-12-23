@@ -227,7 +227,7 @@ class SmartFeaturesTest {
 
     @Test fun categorisation_revolut() {
         val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L, "Frais bancaires" to 22L, "Alimentation" to 1L), emptyList())
-        assertEquals(20L, c.guess("To Nadine Keller", expense = true))
+        assertEquals(20L, c.guess("To Morgane Keller", expense = true))
         assertEquals(20L, c.guess("Virement à : ELISE LAMBERT", expense = true))
         assertEquals(21L, c.guess("Paiement envoyé par GERARD FONTAINE", expense = false))
         assertEquals(22L, c.guess("Frais d'abonnement Metal", expense = true))

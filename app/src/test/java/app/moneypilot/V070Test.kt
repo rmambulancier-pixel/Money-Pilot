@@ -25,7 +25,7 @@ class V070Test {
         TransactionEntity(id++, w, a, kind ?: if (a < 0) TxKind.EXPENSE else TxKind.INCOME, cat, label, "", d.toEpochDay(), transferGroupId = group, importSource = "BANK")
     private val cats = listOf(CategoryEntity(1, "Télécom et abonnements", CategoryKind.EXPENSE), CategoryEntity(2, "Virements envoyés", CategoryKind.EXPENSE),
         CategoryEntity(3, "Virements reçus", CategoryKind.INCOME), CategoryEntity(4, "Logement", CategoryKind.EXPENSE, essential = true))
-    private val wallets = listOf(WalletEntity(1, "Adrien Morel", WalletType.COURANT, 0), WalletEntity(2, "Camille & Adri", WalletType.COURANT, 0),
+    private val wallets = listOf(WalletEntity(1, "Adrien Morel", WalletType.COURANT, 0), WalletEntity(2, "Sacha & Adri", WalletType.COURANT, 0),
         WalletEntity(3, "Compte d'épargne", WalletType.EPARGNE, 0))
 
     @Test fun abonnements_google() {
@@ -79,8 +79,8 @@ class V070Test {
     @Test fun virement_apparie_avec_la_mauvaise_personne() {
         val d = LocalDate.of(2026, 8, 5)
         val txs = listOf(
-            tx(1, -50_000, d, "ADRIEN PAUL MOREL & CAMILLE To ADRIEN PAUL MOREL & CAMILLE", kind = TxKind.TRANSFER, group = "g"),
-            tx(2, 50_000, d, "Camille Lambert From Camille P", kind = TxKind.TRANSFER, group = "g"),
+            tx(1, -50_000, d, "ADRIEN PAUL MOREL & SACHA To ADRIEN PAUL MOREL & SACHA", kind = TxKind.TRANSFER, group = "g"),
+            tx(2, 50_000, d, "Sacha Lambert From Sacha P", kind = TxKind.TRANSFER, group = "g"),
             tx(2, 50_000, d, "Adrien Morel From Adrien R", 3),
         )
         assertEquals(listOf(2L to 3L), TransferDetector.swapRepairs(txs))

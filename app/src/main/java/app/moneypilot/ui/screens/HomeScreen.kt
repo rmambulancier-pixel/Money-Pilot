@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -275,6 +276,14 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             } else if (pilot != null && planValide?.paie != pilot.paydayDate.toString())
                 add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), Money.formatWhole(pilot.paydayCents), "paie reçue : pose ton plan du mois") { vm.push(Route.Plan) })
             else add(TileData(Icons.Rounded.Savings, Color(0xFF26A69A), "Plan", "du mois : vie courante, salaire attendu") { vm.push(Route.Plan) })
+            // Dépenses à prévoir : la plus proche si elle arrive, sinon ce qu'il faut mettre de côté à chaque paie.
+            tableau?.prevoir?.takeIf { !it.vide }?.let { b ->
+                val proche = app.moneypilot.domain.APrevoir.proches(b, today).firstOrNull { !app.moneypilot.domain.APrevoir.date(it).isBefore(today) }
+                val couleur = Color(0xFFEC6FA9)
+                if (proche != null) add(TileData(Icons.Rounded.CardGiftcard, couleur, Money.formatWhole(app.moneypilot.domain.APrevoir.reste(proche)),
+                    "${proche.name}, ${app.moneypilot.domain.APrevoir.quand(app.moneypilot.domain.APrevoir.date(proche), today)}") { vm.push(Route.Prevoir) })
+                else if (b.effort.parPaieCents > 0) add(TileData(Icons.Rounded.CardGiftcard, couleur, Money.formatWhole(b.effort.parPaieCents), "à mettre de côté à chaque paie") { vm.push(Route.Prevoir) })
+            }
             if (today.dayOfMonth <= 7) {
                 val prev = YearMonth.from(today).minusMonths(1)
                 add(TileData(Icons.Rounded.CalendarMonth, Color(0xFF4F8DFF), prev.fr().substringBefore(' '), "ton bilan du mois") { vm.push(Route.Recap(prev)) })
@@ -563,11 +572,7 @@ private fun HeroCard(t: app.moneypilot.domain.Tableau.Resultat, today: LocalDate
             val notes = listOfNotNull(
                 if (safe.mode != SafeToSpend.Mode.RESERVE && safe.budgetCents <= 0 && t.situation.resteCents > 0) "Revenus de la période dépensés : ce qui reste vient d'avant la paie" else null,
                 safe.expected?.let { (d, c) -> "Avance de ${Money.formatWhole(c)} attendue vers le ${PayCycle.short(d)} comptée" },
-                listOfNotNull(
-                    if (safe.billsCents > 0) "${Money.format(safe.billsCents)} de prélèvements à venir" else null,
-                    if (t.epargnePrevueCents > 0) "${Money.format(t.epargnePrevueCents)} d'épargne prévue" else null,
-                    if (withPending) "paiements pas encore passés" else null,
-                ).takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "${it.replaceFirstChar { c -> c.uppercase() }} : déjà déduits" },
+                (t.dejaRetire() + listOfNotNull(if (withPending) "paiements pas encore passés" else null)).takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "${it.replaceFirstChar { c -> c.uppercase() }} : déjà déduits" },
             )
             notes.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = soft, modifier = Modifier.padding(top = 4.dp)) }
         }

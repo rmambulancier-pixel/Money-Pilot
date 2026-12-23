@@ -71,6 +71,8 @@ import app.moneypilot.ui.screens.CategorizeScreen
 import app.moneypilot.ui.screens.CoachScreen
 import app.moneypilot.ui.screens.ForecastScreen
 import app.moneypilot.ui.screens.FoyerScreen
+import app.moneypilot.ui.screens.PrevoirEditorScreen
+import app.moneypilot.ui.screens.PrevoirScreen
 import app.moneypilot.ui.screens.InvestmentsScreen
 import app.moneypilot.ui.screens.ReportScreen
 import app.moneypilot.ui.screens.PeopleScreen
@@ -113,8 +115,9 @@ class MainActivity : FragmentActivity() {
         const val ACTION_BOUTIQUE = "app.moneypilot.action.BOUTIQUE"
         const val ACTION_PLAN = "app.moneypilot.action.PLAN"
         const val ACTION_FOYER = "app.moneypilot.action.FOYER"
+        const val ACTION_PREVOIR = "app.moneypilot.action.PREVOIR"
         const val ACTION_OPERATIONS = "app.moneypilot.action.OPERATIONS"
-        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS, ACTION_BOUTIQUE, ACTION_PLAN, ACTION_FOYER)
+        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS, ACTION_BOUTIQUE, ACTION_PLAN, ACTION_FOYER, ACTION_PREVOIR)
     }
 
 
@@ -274,6 +277,7 @@ class MainActivity : FragmentActivity() {
             // Le jour a pu changer depuis la dernière ouverture : ce qu'il reste se recalcule même sans nouvelle opération.
             vm.reglagesModifies()
             if (!locked && app.settings.autoBankSync) vm.autoSync(bankService)
+            if (!locked) vm.refreshCoffre(minAgeMillis = 15 * 60_000L)
         }
         LaunchedEffect(shortcut) {
             when (shortcut) {
@@ -285,6 +289,7 @@ class MainActivity : FragmentActivity() {
                 ACTION_BOUTIQUE -> vm.push(Route.Boutique)
                 ACTION_PLAN -> vm.push(Route.Plan)
                 ACTION_FOYER -> vm.push(Route.Foyer)
+                ACTION_PREVOIR -> vm.push(Route.Prevoir)
                 ACTION_OPERATIONS -> vm.selectTab(Tab.OPERATIONS)
             }
             shortcut = null
@@ -355,6 +360,8 @@ class MainActivity : FragmentActivity() {
                     Route.Boutique -> BoutiqueScreen(vm)
                     Route.Plan -> PlanScreen(vm)
                     Route.Foyer -> FoyerScreen(vm, app.settings)
+                    Route.Prevoir -> PrevoirScreen(vm, app.settings)
+                    is Route.PrevoirEditor -> PrevoirEditorScreen(vm, top)
                     Route.Alerts -> AlertsScreen(vm)
                     Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)

@@ -41,7 +41,7 @@ object People {
         val f = " ${Text.fold(name)} "
         if (name.length < 3 || NOT_A_PERSON.any { f.contains(" $it ") }) return null
         if (name.split(' ').size > 6) return null
-        // Civilités en tête (« M Julien », « Mme Camille ») : retirées.
+        // Civilités en tête (« M Julien », « Mme Sacha ») : retirées.
         return name.replace(Regex("""^(?i)(m|mr|mme|mlle|monsieur|madame)\.?\s+"""), "").trim().takeIf { it.length >= 3 }
     }
 

@@ -441,25 +441,25 @@ class FoyerTest {
     @Test fun anglesMortsSelonLeFoyer() {
         val commun = WalletEntity(4, "Compte commun", WalletType.COURANT, 0)
         val w = listOf(compte(500_00, vie()), commun)
-        val apports = (9..11).map { tx(LocalDate.of(2026, it, 12), 150_00, "Virement de Camille Exemple", recus, wallet = 4) }
+        val apports = (9..11).map { tx(LocalDate.of(2026, it, 12), 150_00, "Virement de Sacha Exemple", recus, wallet = 4) }
         fun titres(f: Foyer, plus: List<TransactionEntity> = emptyList()) = Foyer.Analyse.anglesMorts(f, w, vie() + apports + plus, cats, mercredi).map { it.titre }
-        assertEquals(listOf("Le compte de Camille", "Les allocations familiales", "Les dépenses des enfants", "Les dépenses des animaux"), titres(Foyer(2, 3, 2)))
+        assertEquals(listOf("Le compte de Sacha", "Les allocations familiales", "Les dépenses des enfants", "Les dépenses des animaux"), titres(Foyer(2, 3, 2)))
         assertEquals(emptyList<String>(), titres(Foyer(1, 0, 0)))
         assertEquals("un seul enfant : pas d'allocations familiales", listOf("Les dépenses de l'enfant"), titres(Foyer(1, 1, 0)))
         val vus = listOf(tx(LocalDate.parse("2026-12-05"), 200_00, "VIR CAF DE EXEMPLE", recus), tx(LocalDate.parse("2026-12-02"), -30_00, "CANTINE EXEMPLE", enfants),
             tx(LocalDate.parse("2026-11-02"), -45_00, "VETERINAIRE EXEMPLE", animaux))
-        assertEquals(listOf("Le compte de Camille"), titres(Foyer(2, 3, 2), vus))
+        assertEquals(listOf("Le compte de Sacha"), titres(Foyer(2, 3, 2), vus))
         assertEquals("historique trop court : rien à en dire", emptyList<Any>(), Foyer.Analyse.anglesMorts(Foyer(2, 3, 2), w, vie().takeLast(3), cats, mercredi))
     }
 
     @Test fun compteCommunReconnuParLaLiaisonBancaire() {
         val renomme = WalletEntity(4, "Quotidien", WalletType.COURANT, 0)
         val w = listOf(compte(500_00, vie()), renomme)
-        val apports = (9..11).map { tx(LocalDate.of(2026, it, 12), 150_00, "Virement de Camille Exemple", recus, wallet = 4) }
+        val apports = (9..11).map { tx(LocalDate.of(2026, it, 12), 150_00, "Virement de Sacha Exemple", recus, wallet = 4) }
         fun titres(liens: List<BankLinkEntity>) = Foyer.Analyse.anglesMorts(Foyer(2, 0, 0), w, vie() + apports, cats, mercredi, liens).map { it.titre }
         assertEquals(emptyList<String>(), titres(emptyList()))
-        val liaison = BankLinkEntity(1, "uid1", 4, "BANQUE EXEMPLE", "Titulaire Exemple & Camille Exemple", "FR76••••", "s1", 0L)
-        assertEquals(listOf("Le compte de Camille"), titres(listOf(liaison)))
+        val liaison = BankLinkEntity(1, "uid1", 4, "BANQUE EXEMPLE", "Titulaire Exemple & Sacha Exemple", "FR76••••", "s1", 0L)
+        assertEquals(listOf("Le compte de Sacha"), titres(listOf(liaison)))
     }
 
     // ---------- Détails pour Centre ----------
@@ -480,7 +480,7 @@ class FoyerTest {
     }
 
     @Test fun detailsSansNomNiSolde() {
-        val commun = WalletEntity(4, "Compte de Camille & Dominique", WalletType.COURANT, 0)
+        val commun = WalletEntity(4, "Compte de Sacha & Dominique", WalletType.COURANT, 0)
         val w = listOf(compte(500_00, vie()), commun, livret)
         val t = Tableau.calculer(w, vie(), listOf(regle(52, "Cantine exemple", TxKind.EXPENSE, 90_50, 18, 6)), cats, cycle, mercredi)
         val d = Resume.details(t, w, listOf(lien(1, 1, "2026-12-09T11:30:00Z"), lien(2, 4, "2026-12-07T06:10:00Z")), Instant.parse("2026-12-09T13:00:00Z"), paris)
@@ -496,7 +496,7 @@ class FoyerTest {
         assertEquals("plus d'un jour", Resume.Ton.ORANGE, par["Compte commun synchronisé"]!!.ton)
         assertTrue(d.size <= Resume.DETAILS_MAX)
         val tout = d.joinToString { it.libelle + it.valeur }
-        assertFalse(tout, Regex("Camille|Dominique|BANQUE|Titulaire|FR76|Cantine|500").containsMatchIn(tout))
+        assertFalse(tout, Regex("Sacha|Dominique|BANQUE|Titulaire|FR76|Cantine|500").containsMatchIn(tout))
     }
 
     @Test fun detailsInconnusOmis() {

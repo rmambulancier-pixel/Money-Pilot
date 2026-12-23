@@ -22,7 +22,7 @@ class MerchantLookupTest {
 
     @Test fun personnes_et_virements_jamais_recherches() {
         assertFalse(MerchantLookup.eligible("Hugo Dubreuil Lambert From Hugo F", "HUGO DUBREUIL"))
-        assertFalse(MerchantLookup.eligible("To Nadine Keller", "NADINE KELLER"))
+        assertFalse(MerchantLookup.eligible("To Morgane Keller", "MORGANE KELLER"))
         assertFalse(MerchantLookup.eligible("Google Pay Top-Up by *2222", "GOOGLE PAY"))
         assertTrue(MerchantLookup.eligible("Moun Prestige", "MOUN PRESTIGE"))
     }

@@ -59,6 +59,8 @@ sealed interface Route {
     data object Boutique : Route
     data object Plan : Route
     data object Foyer : Route
+    data object Prevoir : Route
+    data class PrevoirEditor(val id: Long? = null, val modele: app.moneypilot.domain.APrevoir.Proposition? = null) : Route
     data object Alerts : Route
     data object Investments : Route
     data object Subscriptions : Route
@@ -88,6 +90,8 @@ data class ImportSession(
     val plan: List<ImportPlanner.PlannedLine>,
     val bankLinkId: Long? = null,
     val bankBalanceCents: Long? = null,
+    /** Empreinte du relevé de Coffre d'où viennent ces lignes : retenue une fois l'import validé. */
+    val coffreSha: String? = null,
 )
 
 data class ChatEntry(val question: String, val answer: String, val understood: Boolean, val byAi: Boolean = false)
@@ -104,6 +108,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     val budgets: StateFlow<List<BudgetEntity>> = share(repo.budgets)
     val rules: StateFlow<List<RecurringRuleEntity>> = share(repo.rules)
     val goals: StateFlow<List<GoalEntity>> = share(repo.goals)
+    val coffrePayments: StateFlow<List<app.moneypilot.data.db.CoffrePaymentEntity>> = share(repo.coffrePayments)
     val categoryRules: StateFlow<List<CategoryRuleEntity>> = share(repo.categoryRules)
     val bankLinks: StateFlow<List<BankLinkEntity>> = share(repo.bankLinks)
 
@@ -187,7 +192,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             if (model.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) return@launch
             replaceAnswer(q, "L'IA du téléphone réfléchit…", true)
             val ctx = app.moneypilot.domain.AiPrompts.context(wallets.value, categories.value, transactions.value, rules.value, LocalDate.now(),
-                tableau.value?.situation, settings?.foyer ?: app.moneypilot.domain.Foyer())
+                tableau.value?.situation, settings?.foyer ?: app.moneypilot.domain.Foyer(), tableau.value)
             val text = try { model.ask(app.moneypilot.domain.AiPrompts.question(ctx, q)) } catch (e: Throwable) { "L'IA du téléphone n'a pas pu répondre (${e.message ?: "erreur"})." }
             replaceAnswer(q, text.ifBlank { "Pas de réponse de l'IA du téléphone." }, true)
         }
@@ -249,14 +254,16 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val w: List<WalletEntity>, val t: List<TransactionEntity>, val r: List<RecurringRuleEntity>, val c: List<CategoryEntity>,
         val cycle: app.moneypilot.domain.PayCycle.Mode, val jour: Int,
         val attente: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val direct: List<app.moneypilot.data.db.LiveOpEntity>,
+        val prevues: List<app.moneypilot.data.db.PlannedExpenseEntity>, val coffre: List<app.moneypilot.data.db.CoffrePaymentEntity>,
     )
 
     private val donnees: Flow<Donnees> = combine(
         combine(repo.wallets, repo.transactions, repo.rules, repo.categories) { w, t, r, c -> arrayOf(w, t, r, c) },
         combine(cycleMode, cycleDay, reglages) { m, d, _ -> m to d }, pendingOps, repo.liveOps,
-    ) { base, (mode, jour), attente, direct ->
+        combine(repo.planned, repo.coffrePayments) { p, c -> p to c },
+    ) { base, (mode, jour), attente, direct, (prevues, coffre) ->
         @Suppress("UNCHECKED_CAST")
-        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct)
+        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct, prevues, coffre)
     }
 
     private fun calculer(d: Donnees, epargne: Long?): app.moneypilot.domain.Tableau.Resultat {
@@ -266,7 +273,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val plan = app.moneypilot.domain.PlanDuMois.decode(settings?.planDuMois.orEmpty())
         return app.moneypilot.domain.Tableau.calculer(d.w, d.t, d.r, d.c, app.moneypilot.domain.PayCycle.config(d.cycle, d.jour, d.t, d.c), today,
             direct.sumOf { it.amountCents }, attente.sumOf { it.amountCents }, settings?.echeancierExclus.orEmpty(),
-            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today))
+            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today), d.prevues, d.coffre, settings?.prevoirEpargne ?: true)
     }
 
     /** Ce qu'il reste, calculé une seule fois pour l'accueil, le budget du foyer, le plan et les questions. Null tant que rien n'est lu. */
@@ -416,6 +423,48 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     }
 
     fun refreshMesHeures() { viewModelScope.launch(Dispatchers.IO) { syncMesHeures() } }
+
+    // ---------- Coffre ----------
+
+    /** Où en est le lien avec Coffre (null : pas encore demandé, ou coupé dans MoneyPilot). */
+    val coffre = MutableStateFlow<app.moneypilot.exchange.CoffreClient.Etat?>(null)
+    val coffreLecture = MutableStateFlow(false)
+    private val coffreVerrou = kotlinx.coroutines.sync.Mutex()
+    private var coffreDemande = 0L
+
+    /** Hors du fil d'affichage : Coffre fermé met plusieurs secondes à répondre. Une seule lecture à la fois. */
+    suspend fun syncCoffre() {
+        val mp = appContext?.applicationContext as? app.moneypilot.MoneyPilotApp ?: return
+        if (!coffreVerrou.tryLock()) return
+        coffreLecture.value = true
+        try {
+            coffreDemande = System.currentTimeMillis()
+            coffre.value = withContext(Dispatchers.IO) { runCatching { app.moneypilot.exchange.CoffreClient.synchroniser(mp, repo) }.getOrNull() }
+        } finally { coffreLecture.value = false; coffreVerrou.unlock() }
+    }
+
+    /** Relit Coffre si la dernière demande date de plus de [minAgeMillis] : l'application y est démarrée à chaque fois. */
+    fun refreshCoffre(minAgeMillis: Long = 0) {
+        if (System.currentTimeMillis() - coffreDemande >= minAgeMillis) viewModelScope.launch { syncCoffre() }
+    }
+
+    /**
+     * Ouvre les aperçus d'import, un compte après l'autre. Un relevé de Coffre ([sha]) dont tout est déjà dans MoneyPilot n'a rien
+     * à montrer : il est rangé avec les relevés traités.
+     */
+    fun ouvrirApercus(sessions: List<ImportSession>, sha: String?) {
+        val utiles = if (sha == null) sessions else sessions.filter { s -> s.plan.any { it.status != app.moneypilot.domain.importing.ImportPlanner.Status.ALREADY_IMPORTED } }
+        if (utiles.isEmpty()) {
+            if (sha != null && sessions.isNotEmpty()) { releveTraite(sha); toast("Toutes les opérations de ce relevé sont déjà dans MoneyPilot") }
+            return
+        }
+        pendingReviews.value = pendingReviews.value + utiles.drop(1)
+        importSession.value = utiles.first()
+        push(Route.ImportPreview)
+    }
+
+    /** Relevé de Coffre repris, déjà connu ou écarté : il n'est plus proposé. */
+    fun releveTraite(sha256: String) { settings?.let { it.coffreReleves = it.coffreReleves + sha256 } }
 
     fun merge(keep: WalletEntity, remove: WalletEntity) = run {
         val p = mergeWallets(keep.id, remove.id)

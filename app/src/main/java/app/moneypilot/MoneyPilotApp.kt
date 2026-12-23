@@ -71,6 +71,7 @@ class MoneyPilotApp : Application() {
         repositoryResult = null
         deleteDatabase(AppDatabase.FILE_NAME)
         DbKeyManager(this).deleteKey()
+        settings.oublierDonnees()
     }
 }
 
@@ -118,8 +119,20 @@ class AppSettings(context: Context) {
     fun exportable(): Map<String, String> = mapOf(
         "savings_wallet_id" to savingsWalletId.toString(), "lookup_city" to lookupCity, "auto_bank_sync" to autoBankSync.toString(),
         "invest_wallet_id" to investWalletId.toString(), "invest_value_day" to investValueDay.toString(),
-        "foyer" to app.moneypilot.domain.Foyer.encode(foyer), "point_semaine" to pointSemaine.toString(),
+        "foyer" to app.moneypilot.domain.Foyer.encode(foyer), "point_semaine" to pointSemaine.toString(), "prevoir_epargne" to prevoirEpargne.toString(),
     )
+
+    /**
+     * Après « Effacer toutes les données » : ce qui décrivait ces données part avec elles (plan du mois, foyer, choix faits sur
+     * des marchands, relevés déjà repris). Verrouillage, liens et préférences d'affichage restent. Écrit tout de suite : l'app se ferme juste après.
+     */
+    fun oublierDonnees() {
+        prefs.edit().apply {
+            listOf("centre_last_key", "cleanup_sig", "coffre_releves", "echeancier_exclus", "etal_done", "foyer", "invest_value_day", "invest_wallet_id", "last_alert_sig",
+                "last_backup_at", "last_recap_month", "margin_alerted", "plan_du_mois", "plan_notifie", "prevoir_ignorees", "prevoir_notifiees", "refund_dismissed", "rythme_notifie",
+                "savings_pilot_done", "savings_wallet_id", "semaine_notifiee", "wallet_anchors").forEach(::remove)
+        }.commit()
+    }
 
     fun importFrom(m: Map<String, String>) {
         m["savings_wallet_id"]?.toLongOrNull()?.let { savingsWalletId = it }
@@ -129,6 +142,7 @@ class AppSettings(context: Context) {
         m["invest_value_day"]?.toLongOrNull()?.let { investValueDay = it }
         m["foyer"]?.let { foyer = app.moneypilot.domain.Foyer.decode(it) }
         m["point_semaine"]?.let { pointSemaine = it == "true" }
+        m["prevoir_epargne"]?.let { prevoirEpargne = it == "true" }
     }
 
     /** Le widget affiche les montants ; sinon « •••• € » (l'écran d'accueil n'est pas protégé par le verrouillage). */
@@ -227,6 +241,31 @@ class AppSettings(context: Context) {
     var foyer: app.moneypilot.domain.Foyer
         get() = app.moneypilot.domain.Foyer.decode(prefs.getString("foyer", "")!!)
         set(v) = prefs.edit().putString("foyer", app.moneypilot.domain.Foyer.encode(v)).apply()
+
+    /** L'épargne compte comme déjà mise de côté pour les dépenses à prévoir. */
+    var prevoirEpargne: Boolean
+        get() = prefs.getBoolean("prevoir_epargne", true)
+        set(v) = prefs.edit().putBoolean("prevoir_epargne", v).apply()
+
+    /** Propositions écartées de « À prévoir » (APrevoir.Proposition.cle). */
+    var prevoirIgnorees: Set<String>
+        get() = prefs.getStringSet("prevoir_ignorees", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("prevoir_ignorees", v).apply()
+
+    /** Dépenses à prévoir déjà notifiées (APrevoir.aNotifier). */
+    var prevoirNotifiees: Set<String>
+        get() = prefs.getStringSet("prevoir_notifiees", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("prevoir_notifiees", v).apply()
+
+    /** Lecture de Coffre (paiements à faire, relevés rangés). Actif par défaut : l'accord se donne dans Coffre. Coupable dans Sécurité. */
+    var lienCoffre: Boolean
+        get() = prefs.getBoolean("lien_coffre", true)
+        set(v) = prefs.edit().putBoolean("lien_coffre", v).apply()
+
+    /** Empreintes des relevés de Coffre déjà repris ou écartés. */
+    var coffreReleves: Set<String>
+        get() = prefs.getStringSet("coffre_releves", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("coffre_releves", v).apply()
 
     /** Notification du lundi : l'enveloppe de la semaine. */
     var pointSemaine: Boolean

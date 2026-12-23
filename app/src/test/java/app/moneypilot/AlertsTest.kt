@@ -48,15 +48,15 @@ class AlertsTest {
     }
 
     @Test fun apports_au_compte_joint() {
-        val w = listOf(WalletEntity(1, "Perso", WalletType.COURANT, 0), WalletEntity(2, "ADRIEN & CAMILLE", WalletType.COURANT, 0))
+        val w = listOf(WalletEntity(1, "Perso", WalletType.COURANT, 0), WalletEntity(2, "ADRIEN & SACHA", WalletType.COURANT, 0))
         assertEquals(2L, JointShare.jointWallet(w)?.id)
         fun t(id: Long, a: Long, kind: TxKind, label: String) = TransactionEntity(id, 2, a, kind, null, label, "", today.toEpochDay())
         val txs = listOf(
-            t(1, 160_000, TxKind.TRANSFER, "Adrien Morel From Adrien R"), t(2, 50_000, TxKind.INCOME, "Virement de : CAMILLE ROSE LAMBERT"),
-            t(3, 15_000, TxKind.INCOME, "Paiement envoyé par MME CAMILLE LAMBERT"), t(4, 1_000, TxKind.INCOME, "Recharge sur Google Pay via *1111"),
+            t(1, 160_000, TxKind.TRANSFER, "Adrien Morel From Adrien R"), t(2, 50_000, TxKind.INCOME, "Virement de : SACHA ROSE LAMBERT"),
+            t(3, 15_000, TxKind.INCOME, "Paiement envoyé par MME SACHA LAMBERT"), t(4, 1_000, TxKind.INCOME, "Recharge sur Google Pay via *1111"),
             t(5, -30_000, TxKind.EXPENSE, "To Guy"),
         )
         val p = JointShare.contributions(txs, 2, StatsEngine.range(PeriodType.MONTH, today))
-        assertEquals(listOf("Toi (depuis tes comptes)" to 160_000L, "Camille" to 65_000L, "Recharges et autres" to 1_000L), p.map { it.who to it.cents })
+        assertEquals(listOf("Toi (depuis tes comptes)" to 160_000L, "Sacha" to 65_000L, "Recharges et autres" to 1_000L), p.map { it.who to it.cents })
     }
 }

@@ -28,16 +28,18 @@ object PlanDuMois {
         val enDirectCents: Long = 0,
         /** Reste de la période précédente, gardé : on vit des revenus de la période (voir SafeToSpend). */
         val reserveCents: Long = 0,
+        /** Dépenses à prévoir d'ici la prochaine paie, et la part que l'épargne ne couvre pas (voir APrevoir). */
+        val prevues: List<app.moneypilot.data.db.PlannedExpenseEntity> = emptyList(), val prevuesCents: Long = 0,
     ) {
         val chargesCents get() = charges.sumOf { it.amountCents }
         val rentreesCents get() = rentrees.sumOf { -it.amountCents }
-        val vieCouranteCents get() = disponibleCents + enDirectCents + rentreesCents - chargesCents - epargneCents - reserveCents
+        val vieCouranteCents get() = disponibleCents + enDirectCents + rentreesCents - chargesCents - prevuesCents - epargneCents - reserveCents
         /** Jours de vie courante : d'aujourd'hui à la veille de la prochaine paie, au moins 1. */
         fun jours(today: LocalDate) = ChronoUnit.DAYS.between(today, prochainePaie).toInt().coerceAtLeast(1)
         fun parJourCents(today: LocalDate) = vieCouranteCents.coerceAtLeast(0) / jours(today)
         val deficit get() = vieCouranteCents < 0
         /** Épargne la plus haute qui laisse la vie courante à zéro (multiple de 10 €). */
-        val epargneMaxCents get() = ((disponibleCents + enDirectCents + rentreesCents - chargesCents).coerceAtLeast(0) / PAS_CENTS) * PAS_CENTS
+        val epargneMaxCents get() = ((disponibleCents + enDirectCents + rentreesCents - chargesCents - prevuesCents).coerceAtLeast(0) / PAS_CENTS) * PAS_CENTS
     }
 
     /** Plan validé, gardé dans les réglages (JSON). chargeKeys : prélèvements du plan, exclus de la vie courante. */
@@ -67,7 +69,7 @@ object PlanDuMois {
         val surRevenus = s.mode == SafeToSpend.Mode.PER_DAY || s.mode == SafeToSpend.Mode.UNTIL_PAY
         return Proposition(paieDate, paieCents, t.disponibleCents, prochainePaie, t.echeances.filter { it.sortie },
             t.echeances.filter { !it.sortie } + listOfNotNull(avance), t.epargnePrevueCents, t.enDirectCents,
-            if (surRevenus) s.cashCents - s.totalCents else 0)
+            if (surRevenus) s.cashCents - s.totalCents else 0, t.prevoir.avant, t.prevoir.avantCents)
     }
 
     /** Dernier versement de l'employeur (100 € et plus) des 35 derniers jours, null s'il n'y en a pas. */
@@ -89,11 +91,12 @@ object PlanDuMois {
     }
 
     /**
-     * Épargne proposée : celle du pilote d'épargne, ramenée à ce que le plan permet et à ce qu'il resterait en vivant au
-     * rythme habituel ([rythme], calculé sans épargne) : mettre de côté puis ressortir l'argent n'est pas épargner.
+     * Épargne proposée : celle du pilote d'épargne, ou ce que demandent les dépenses à prévoir si c'est davantage
+     * ([aPrevoirCents], par paie), ramenée à ce que le plan permet et à ce qu'il resterait en vivant au rythme habituel
+     * ([rythme], calculé sans épargne) : mettre de côté puis ressortir l'argent n'est pas épargner.
      */
-    fun epargneProposee(pilote: SavingsPilot.Suggestion?, p: Proposition, rythme: Rythme.Situation? = null): Long =
-        minOf(pilote?.amountCents ?: 0L, p.epargneMaxCents, rythme?.takeIf { it.besoin != null }?.let { it.margeCents / PAS_CENTS * PAS_CENTS } ?: Long.MAX_VALUE)
+    fun epargneProposee(pilote: SavingsPilot.Suggestion?, p: Proposition, rythme: Rythme.Situation? = null, aPrevoirCents: Long = 0): Long =
+        minOf(maxOf(pilote?.amountCents ?: 0L, (aPrevoirCents + PAS_CENTS - 1) / PAS_CENTS * PAS_CENTS), p.epargneMaxCents, rythme?.takeIf { it.besoin != null }?.let { it.margeCents / PAS_CENTS * PAS_CENTS } ?: Long.MAX_VALUE)
             .coerceAtLeast(0)
 
     fun valider(p: Proposition, today: LocalDate) = Valide(

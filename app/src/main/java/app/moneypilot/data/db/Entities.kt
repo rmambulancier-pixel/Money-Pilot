@@ -117,6 +117,37 @@ data class GoalEntity(
     val archived: Boolean = false,
 )
 
+/**
+ * Dépense à prévoir : une date connue, une seule fois ou chaque année (Noël, anniversaire, rentrée, vétérinaire, assurance
+ * payée à l'année). Elle ne crée jamais d'opération : elle prépare la date (voir domain/APrevoir).
+ */
+@Entity(tableName = "planned_expenses")
+data class PlannedExpenseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    @ColumnInfo(name = "amount_cents") val amountCents: Long,
+    /** Jour où l'argent doit être là. */
+    @ColumnInfo(name = "date_epoch_day") val dateEpochDay: Long,
+    val yearly: Boolean = true,
+    /** Déjà payé pour cette date (cadeaux achetés à l'avance). */
+    @ColumnInfo(name = "paid_cents") val paidCents: Long = 0,
+    /** Marchand de la facture d'origine : son prochain passage règle la dépense tout seul. */
+    val merchant: String? = null,
+    /** Montant de la fois précédente. */
+    @ColumnInfo(name = "last_cents") val lastCents: Long? = null,
+)
+
+/** Paiement à faire, lu dans Coffre en lecture seule : la liste est remplacée en entier à chaque lecture réussie. */
+@Entity(tableName = "coffre_payments")
+data class CoffrePaymentEntity(
+    /** Clé stable donnée par Coffre. */
+    @PrimaryKey val cle: String,
+    val label: String,
+    @ColumnInfo(name = "date_epoch_day") val dateEpochDay: Long,
+    /** Null : montant inconnu de Coffre, jamais deviné. */
+    @ColumnInfo(name = "amount_cents") val amountCents: Long? = null,
+)
+
 /** Règle apprise : un libellé contenant [pattern] va dans [categoryId]. */
 @Entity(tableName = "category_rules", indices = [Index(value = ["pattern"], unique = true)])
 data class CategoryRuleEntity(
