@@ -1,4 +1,6 @@
-# Compilation de l'APK signé : uniquement à la main (Actions, Build APK, Run workflow), avec le tag de la version.
+# APK signé : uniquement à la main (Actions, Build APK, Run workflow), avec le tag de la version.
+# Avec sha256 : signe l'APK déjà compilé ailleurs et déposé en brouillon (scripts/deposer-apk.sh), environ une minute.
+# Sans sha256 : compile et signe dans GitHub, 5 à 7 minutes. Voie de secours.
 # Aucun déclenchement automatique : chaque passage consomme des minutes GitHub Actions.
 name: Build APK
 
@@ -8,6 +10,9 @@ on:
       tag:
         description: "Tag de la version, v + versionName (ex. v0.19.0)"
         required: true
+      sha256:
+        description: "SHA-256 de l'APK non signé déposé en brouillon (vide : tout compiler ici)"
+        default: ""
       tests:
         description: "Relancer les tests unitaires dans GitHub (déjà passés en local)"
         type: boolean
@@ -21,7 +26,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  signer:
+    if: inputs.sha256 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Retrouver le brouillon
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          if [ "$TAG" != "v$VERSION" ]; then echo "::error::Tag $TAG différent de v$VERSION (versionName)."; exit 1; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then echo "::error::Le tag $TAG existe déjà."; exit 1; fi
+          # Un seul brouillon, pour ce commit précis : l'APK signé doit correspondre au code de la branche choisie.
+          ID=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -r --arg t "$TAG" --arg c "$GITHUB_SHA" '[.[] | select(.draft and .tag_name==$t and .target_commitish==$c)] | if length==1 then .[0].id else empty end')
+          if [ -z "$ID" ]; then echo "::error::Aucun brouillon unique $TAG pour le commit $GITHUB_SHA."; exit 1; fi
+          ASSET=$(gh api "repos/$GH_REPO/releases/$ID" --jq '.assets[] | select(.name=="non-signe.apk") | .id')
+          if [ -z "$ASSET" ]; then echo "::error::Le brouillon ne contient pas non-signe.apk."; exit 1; fi
+          gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$ASSET" > "$RUNNER_TEMP/non-signe.apk"
+          { echo "VERSION=$VERSION"; echo "CODE=$CODE"; echo "ID=$ID"; echo "ASSET=$ASSET"; } >> "$GITHUB_ENV"
+
+      - name: Contrôler et signer
+        env:
+          MP_KEYSTORE_BASE64: ${{ secrets.MP_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.MP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MP_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MP_KEY_PASSWORD }}
+          CERT: c83f229ddef599144ff4db1ae285ba8e0115216fdc8463eddb970eb021ad0cc0
+          SHA_ATTENDU: ${{ inputs.sha256 }}
+        run: |
+          export KS="$RUNNER_TEMP/moneypilot-release.jks"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$MP_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$KS"
+          scripts/signer-apk.sh "$RUNNER_TEMP/non-signe.apk" "$SHA_ATTENDU" "$VERSION" "$CODE" "MoneyPilot-$VERSION.apk"
+
+      - name: Publier l'APK (Release et tag)
+        run: |
+          SUM=$(sha256sum "MoneyPilot-$VERSION.apk" | cut -d' ' -f1)
+          echo "SHA-256 de l'APK : $SUM" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api -X POST -H "Content-Type: application/vnd.android.package-archive" --input "MoneyPilot-$VERSION.apk" \
+            "https://uploads.github.com/repos/$GH_REPO/releases/$ID/assets?name=MoneyPilot-$VERSION.apk" --jq .state
+          gh api -X DELETE "repos/$GH_REPO/releases/assets/$ASSET"
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false \
+            -f body="APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA. SHA-256 : $SUM" --jq .html_url
+
   build:
+    if: inputs.sha256 == ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
