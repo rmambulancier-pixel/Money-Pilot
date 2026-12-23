@@ -5,20 +5,24 @@ package app.moneypilot.ui.components
 import androidx.compose.ui.composed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -270,4 +274,27 @@ private class BgScope(private val inner: androidx.compose.foundation.lazy.LazyLi
 
     override fun stickyHeader(key: Any?, contentType: Any?, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) =
         bg.let { c -> inner.stickyHeader(key, contentType) { val scope = this; androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(c)) { scope.content() } } }
+}
+
+/** Un prélèvement ou un virement attendu : nom court, date et compte, montant ; ses actions sont dans un menu. */
+@Composable
+fun LignePrevue(nom: String, detail: String, montant: String, couleur: Color, manque: String? = null, actions: List<Pair<String, () -> Unit>> = emptyList()) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(nom, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            manque?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
+        Text(montant, style = MaterialTheme.typography.titleSmall, color = couleur)
+        // Place réservée même sans action : les montants restent alignés.
+        Box(Modifier.size(48.dp)) {
+            if (actions.isNotEmpty()) {
+                var ouvert by remember { mutableStateOf(false) }
+                IconButton(onClick = { ouvert = true }) { Icon(Icons.Filled.MoreVert, "Actions pour $nom", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DropdownMenu(ouvert, { ouvert = false }) {
+                    actions.forEach { (titre, action) -> DropdownMenuItem({ Text(titre) }, onClick = { ouvert = false; action() }) }
+                }
+            }
+        }
+    }
 }

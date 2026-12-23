@@ -42,9 +42,9 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
         val petitsParSemaine: Int, val petitsCentsParSemaine: Long,
     )
 
-    /** Ce qui peut libérer de l'argent d'ici la paie. cents : montant en jeu. */
-    data class Levier(val cible: Cible, val titre: String, val detail: String, val cents: Long)
-    enum class Cible { ABONNEMENTS, EPARGNE, PETITS_ACHATS, BOUTIQUE, CLASSER, BANQUE }
+    /** Ce qui peut aider à tenir d'ici la paie. cents : argent que ça libère vraiment, null si ce n'est pas chiffrable. */
+    data class Levier(val cible: Cible, val titre: String, val detail: String, val cents: Long?)
+    enum class Cible { ABONNEMENTS, EPARGNE, PETITS_ACHATS, BOUTIQUE, SALAIRE, CLASSER, BANQUE }
 
     /** Ce que MoneyPilot ne voit pas : dit clairement, pour ne pas prendre une partie du budget pour le tout. */
     data class AngleMort(val cible: Cible, val titre: String, val detail: String)
@@ -114,7 +114,13 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
 
         fun leviers(
             s: Rythme.Situation, h: Habitudes?, wallets: List<WalletEntity>, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate,
+            /** Ventes pas encore virées sur un compte (Étal). */
+            aVirerCents: Long = 0,
+            /** Paie mensuelle repérée dans l'historique. */
+            salarie: Boolean = false,
         ): List<Levier> = buildList {
+            if (aVirerCents >= 5_00) add(Levier(Cible.BOUTIQUE, "Ventes à virer",
+                "D'après Étal, vendues et pas encore arrivées sur un compte. L'argent se débloque une fois le colis accepté.", aVirerCents))
             val nom = cats.associate { it.id to it.name }
             val abos = Subscriptions.detect(txs, cats, today).subs.filter {
                 nom[it.categoryId] == "Télécom et abonnements" && !Cancellation.isTelecom(it.label) && !it.nextDate.isBefore(today) && !it.nextDate.isAfter(s.fin)
@@ -128,25 +134,39 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
             val soldes = FinanceEngine.balances(wallets, txs)
             val epargne = wallets.filter { !it.archived && it.type == WalletType.EPARGNE }.sumOf { (soldes[it.id] ?: 0L).coerceAtLeast(0) }
             if (epargne >= 10_00) add(Levier(Cible.EPARGNE, "Épargne disponible", "Un virement vers le compte courant couvre tout ou partie du manque.", epargne))
-            if (h != null && h.petitsParSemaine >= 3) add(Levier(Cible.PETITS_ACHATS, "Un petit achat sur deux",
+            // Seulement tant qu'il reste de quoi en faire : sinon le conseil promettrait plus d'argent qu'il n'y en a.
+            if (h != null && h.petitsParSemaine >= 3 && h.petitsCentsParSemaine * s.jours / 7 <= s.resteCents) add(Levier(Cible.PETITS_ACHATS, "Un petit achat sur deux",
                 "Environ ${h.petitsParSemaine} achats de moins de 15 € par semaine, ${Money.formatWhole(h.petitsCentsParSemaine)} en tout. La moitié, d'ici ${Rythme.jusque(s)} :",
                 h.petitsCentsParSemaine * s.jours / 14))
             val revente = cats.filter { it.name == Echange.RESALE_CATEGORY }.map { it.id }.toSet()
             val stock = -txs.filter { it.deletedAt == null && it.categoryId in revente && it.dateEpochDay >= s.debut.toEpochDay() && it.dateEpochDay <= today.toEpochDay() }.sumOf { it.amountCents }
-            if (stock > 0) add(Levier(Cible.BOUTIQUE, "Réassort de la boutique",
-                "Pris sur les comptes du foyer depuis le ${PayCycle.short(s.debut)} : le prochain achat peut attendre ${Rythme.jusque(s)}.", stock))
+            if (stock > 0) add(Levier(Cible.BOUTIQUE, "Pas de réassort avant ${Rythme.jusque(s)}",
+                "Depuis le ${PayCycle.short(s.debut)}, la boutique a déjà pris ${Money.formatWhole(stock)} sur les comptes du foyer.", null))
+            // Droit à l'acompte (article L3242-1 du Code du travail) : seconde quinzaine du mois, premier acompte seulement.
+            if (salarie && s.verdict == Rythme.Verdict.NE_TIENT_PAS && today.dayOfMonth >= 16) add(Levier(Cible.SALAIRE, "Acompte sur salaire",
+                "À partir du 16, un salarié payé au mois y a droit une fois, jusqu'à la moitié de sa paie. Il est retiré de la paie suivante. Toucher pour préparer la demande.", null))
+        }
+
+        /** Texte de la demande, à relire et à envoyer soi-même : rien ne part tout seul. */
+        fun demandeAcompte(today: LocalDate): String {
+            val mois = today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.FRENCH)
+            return "Bonjour, j'ai besoin d'un acompte sur mon salaire ${if (mois.first() in "ao") "d'" else "de "}$mois, pour la quinzaine déjà travaillée, soit la moitié de ma rémunération mensuelle " +
+                "(article L3242-1 du Code du travail). Pouvez-vous me dire quand le virement pourra partir ? Merci pour votre aide."
         }
 
         private val ALLOCATIONS = listOf("CAF", "MSA", "ALLOCATIONS FAMILIALES", "CAISSE D ALLOCATIONS")
 
-        fun anglesMorts(f: Foyer, wallets: List<WalletEntity>, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate): List<AngleMort> = buildList {
+        fun anglesMorts(f: Foyer, wallets: List<WalletEntity>, txs: List<TransactionEntity>, cats: List<CategoryEntity>, today: LocalDate,
+            /** Le compte commun peut n'être reconnaissable qu'au nom donné par la banque. */
+            links: List<app.moneypilot.data.db.BankLinkEntity> = emptyList(),
+        ): List<AngleMort> = buildList {
             val depuis = today.minusDays(ABSENCE_JOURS)
             val recents = txs.filter { it.deletedAt == null && it.dateEpochDay >= depuis.toEpochDay() && it.dateEpochDay <= today.toEpochDay() }
             // Historique trop court : une absence ne voudrait rien dire.
             if (recents.isEmpty() || txs.none { it.deletedAt == null && it.dateEpochDay < depuis.toEpochDay() }) return@buildList
             fun vide(categorie: String) = cats.filter { it.name == categorie }.map { it.id }.toSet().let { ids -> recents.none { it.categoryId in ids } }
             if (f.adultes >= 2) {
-                val joint = JointShare.jointWallet(wallets)?.id
+                val joint = JointShare.jointWallet(wallets, links)?.id
                 val autre = joint?.let { JointShare.contributions(txs, it, DateRange(depuis, today)) }.orEmpty()
                     .filter { it.who != JointShare.MOI && it.who != JointShare.AUTRES }.maxByOrNull { it.cents }
                 if (autre != null) add(AngleMort(Cible.BANQUE, "Le compte de ${autre.who}",

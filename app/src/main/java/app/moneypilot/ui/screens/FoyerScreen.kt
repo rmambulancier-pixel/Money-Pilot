@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sell
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,10 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.moneypilot.AppSettings
 import app.moneypilot.domain.Alerts
+import app.moneypilot.domain.Boutique
 import app.moneypilot.domain.Foyer
 import app.moneypilot.domain.Money
 import app.moneypilot.domain.PayCycle
 import app.moneypilot.domain.PlanDuMois
+import app.moneypilot.domain.Possibles
 import app.moneypilot.domain.Resume
 import app.moneypilot.domain.Rythme
 import app.moneypilot.domain.Tableau
@@ -97,7 +101,7 @@ internal fun verdictColor(v: Rythme.Verdict?): Color = when (v) {
 
 /** La semaine en cours : ce qu'il reste de l'enveloppe, et si l'argent tient jusqu'à la paie. Accueil et budget du foyer. */
 @Composable
-internal fun SemaineCard(s: Rythme.Situation, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun SemaineCard(s: Rythme.Situation, modifier: Modifier = Modifier, possibles: List<Possibles.Possible> = emptyList(), onClick: (() -> Unit)? = null) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val depasse = s.resteSemaineCents < 0
     MpCard(modifier, onClick = onClick) {
@@ -106,9 +110,8 @@ internal fun SemaineCard(s: Rythme.Situation, modifier: Modifier = Modifier, onC
             s.verdict?.let { Pill(it.label, verdictColor(it)) }
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(if (depasse) Money.formatWhole(-s.resteSemaineCents) else Resume.euros(s.resteSemaineCents),
-                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(if (depasse) "au-dessus de l'enveloppe" else "jusqu'à ${Rythme.finSemaine(s)}", style = MaterialTheme.typography.bodyMedium, color = soft,
+            Text(Resume.euros(s.dIciFinSemaineCents), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("jusqu'à ${Rythme.finSemaine(s)}", style = MaterialTheme.typography.bodyMedium, color = soft,
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
         }
         val part = if (s.semaine.cents > 0) (s.depenseSemaineCents.toFloat() / s.semaine.cents).coerceIn(0f, 1f) else if (s.depenseSemaineCents > 0) 1f else 0f
@@ -116,13 +119,12 @@ internal fun SemaineCard(s: Rythme.Situation, modifier: Modifier = Modifier, onC
         LinearProgressIndicator(progress = { part }, color = barre, trackColor = barre.copy(alpha = 0.18f), drawStopIndicator = {},
             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
         Text("${Money.formatWhole(s.depenseSemaineCents)} dépensés sur ${Money.formatWhole(s.semaine.cents)}" +
-            if (depasse) (s.suivantes.firstOrNull()?.let { ", la semaine suivante passe à ${Resume.euros(it.cents)}" } ?: "")
-            else if (s.joursSemaine > 1) ", soit ${Resume.euros(s.resteSemaineCents / s.joursSemaine)} par jour" else "",
+            if (depasse) ", soit ${Money.formatWhole(-s.resteSemaineCents)} au-dessus de l'enveloppe"
+            else if (s.joursSemaine > 1) ", soit ${Resume.euros(s.dIciFinSemaineCents / s.joursSemaine)} par jour" else "",
             style = MaterialTheme.typography.bodySmall, color = soft)
-        Rythme.phrase(s)?.let {
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-        }
+        val phrases = listOfNotNull(Rythme.phrase(s), Possibles.phrase(s, possibles))
+        if (phrases.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        phrases.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -150,23 +152,30 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
     val cycle by vm.cycle.collectAsStateWithLifecycle()
+    val links by vm.bankLinks.collectAsStateWithLifecycle()
+    val etal by vm.etal.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val today = remember { LocalDate.now() }
     var foyer by remember { mutableStateOf(settings.foyer) }
     val saisiAuDepart = remember { foyer.renseigne }
     fun enregistrer(f: Foyer) { foyer = f; settings.foyer = f }
-    val analyse by produceState<Analyse?>(null, tableau, wallets, txs, cats, cycle, foyer) {
+    val analyse by produceState<Analyse?>(null, tableau, wallets, txs, cats, cycle, foyer, links, etal) {
         val t = tableau ?: return@produceState
         value = withContext(Dispatchers.Default) {
             val h = Foyer.Analyse.habitudes(wallets, txs, t.vie, cycle.paydays, today)
-            Analyse(h, Foyer.Analyse.leviers(t.situation, h, wallets, txs, cats, today), Foyer.Analyse.anglesMorts(foyer, wallets, txs, cats, today))
+            val aVirer = etal?.let { Boutique.build(it, txs, cats, today, settings.marginParams)?.enAttente } ?: 0L
+            Analyse(h, Foyer.Analyse.leviers(t.situation, h, wallets, txs, cats, today, aVirer, cycle.paydays.isNotEmpty()),
+                Foyer.Analyse.anglesMorts(foyer, wallets, txs, cats, today, links))
         }
     }
+    fun partager(texte: String, titre: String) =
+        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texte), titre))
     fun ouvrir(c: Foyer.Cible) = when (c) {
         Foyer.Cible.ABONNEMENTS -> vm.push(Route.Subscriptions)
         Foyer.Cible.EPARGNE -> vm.push(Route.Wallets)
         Foyer.Cible.PETITS_ACHATS -> vm.selectTab(app.moneypilot.ui.Tab.OPERATIONS)
         Foyer.Cible.BOUTIQUE -> vm.push(Route.Boutique)
+        Foyer.Cible.SALAIRE -> partager(Foyer.Analyse.demandeAcompte(today), "Demander un acompte")
         Foyer.Cible.CLASSER -> vm.push(Route.Categorize)
         Foyer.Cible.BANQUE -> vm.push(Route.Bank)
     }
@@ -174,10 +183,9 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
     Scaffold(topBar = {
         BackTopBar("Budget du foyer", vm::pop) {
             tableau?.let { t ->
-                IconButton(onClick = {
-                    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Rythme.partage(t.situation))
-                    ctx.startActivity(Intent.createChooser(i, "Partager le budget de la semaine"))
-                }) { Icon(Icons.Filled.Share, "Partager le budget de la semaine") }
+                IconButton(onClick = { partager(Rythme.partage(t.situation), "Partager le budget de la semaine") }) {
+                    Icon(Icons.Filled.Share, "Partager le budget de la semaine")
+                }
             }
         }
     }) { pad ->
@@ -186,20 +194,20 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
             if (!saisiAuDepart) item { FoyerCard(foyer, "Qui vit avec ce budget ?", ::enregistrer) }
             if (t == null) return@MpLazyColumn
             val s = t.situation
-            item { SemaineCard(s, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
+            item { SemaineCard(s, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), t.possibles) }
             if (s.besoin == null) item {
                 Text("Il faut ${Rythme.SEMAINES_MIN} semaines complètes de dépenses pour connaître le rythme du foyer (${s.semaines.size} pour l'instant).",
                     Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             item { SectionTitle("Jusqu'au ${PayCycle.short(s.fin)}", "Plan du mois") { vm.push(Route.Plan) } }
-            item { ResteCard(t, today) }
+            item { ResteCard(t, today) { x -> settings.echeancierExclus = settings.echeancierExclus + Possibles.exclusion(x); vm.reglagesModifies() } }
 
             val leviers = analyse?.leviers.orEmpty()
             if (leviers.isNotEmpty() && s.verdict != null && s.verdict != Rythme.Verdict.TIENT) {
                 item { SectionTitle("Pour tenir") }
                 item {
-                    Lignes(leviers.map { l -> LigneAction(icone(l.cible), teinte(l.cible), l.titre, l.detail, Money.formatWhole(l.cents)) { ouvrir(l.cible) } })
+                    Lignes(leviers.map { l -> LigneAction(icone(l.cible), teinte(l.cible), l.titre, l.detail, l.cents?.let(Money::formatWhole)) { ouvrir(l.cible) } })
                 }
             }
 
@@ -236,7 +244,7 @@ fun FoyerScreen(vm: MainViewModel, settings: AppSettings) {
 }
 
 @Composable
-private fun ResteCard(t: Tableau.Resultat, today: LocalDate) {
+private fun ResteCard(t: Tableau.Resultat, today: LocalDate, onIgnorer: (Possibles.Possible) -> Unit) {
     val s = t.situation
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val p = remember(t) { PlanDuMois.proposer(t, s.debut, 0, s.fin.plusDays(1)) }
@@ -250,6 +258,22 @@ private fun ResteCard(t: Tableau.Resultat, today: LocalDate) {
         }
         if (!p.deficit) Text("Soit ${Resume.euros(s.parJourCents)} par jour pendant ${s.jours} jour${if (s.jours > 1) "s" else ""}" +
             (s.besoin?.let { ". D'habitude, le foyer en dépense ${Money.formatWhole(it.jourCents)}." } ?: "."), style = MaterialTheme.typography.bodySmall, color = soft)
+        if (t.possibles.isNotEmpty()) {
+            Text("Possible en plus", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            t.possibles.forEach { x ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Possibles.nom(x), style = MaterialTheme.typography.bodyMedium)
+                        Text(Possibles.raison(x, today), style = MaterialTheme.typography.bodySmall, color = soft)
+                    }
+                    Text(Money.format(-x.cents), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { onIgnorer(x) }) { Text("Ignorer") }
+                }
+            }
+            val apres = p.vieCouranteCents - t.possibles.sumOf { it.cents }
+            Text(if (apres >= 0) "Si tout tombe, il reste ${Resume.euros(apres)}." else "Si tout tombe, il manque ${Money.formatWhole(-apres)}.",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
         if (s.suivantes.isNotEmpty() && s.resteCents > 0) {
             Text("Semaines suivantes", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
             s.suivantes.forEach { e ->
@@ -371,6 +395,7 @@ private fun icone(c: Foyer.Cible, titre: String = ""): ImageVector = when (c) {
     Foyer.Cible.EPARGNE -> Icons.Rounded.Savings
     Foyer.Cible.PETITS_ACHATS -> Icons.Rounded.ShoppingBasket
     Foyer.Cible.BOUTIQUE -> Icons.Rounded.Storefront
+    Foyer.Cible.SALAIRE -> Icons.Rounded.Payments
     Foyer.Cible.CLASSER -> if (titre.contains("anima")) Icons.Rounded.Pets else Icons.Rounded.Sell
     Foyer.Cible.BANQUE -> MpIcons.Bank
 }
@@ -380,6 +405,7 @@ private fun teinte(c: Foyer.Cible): Color = when (c) {
     Foyer.Cible.EPARGNE -> Color(0xFF26A69A)
     Foyer.Cible.PETITS_ACHATS -> Color(0xFFFF8A3D)
     Foyer.Cible.BOUTIQUE -> Color(0xFF00A88E)
+    Foyer.Cible.SALAIRE -> Color(0xFF2EB872)
     Foyer.Cible.CLASSER -> Color(0xFF4F8DFF)
     Foyer.Cible.BANQUE -> Color(0xFF4F8DFF)
 }

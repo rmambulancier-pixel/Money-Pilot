@@ -24,6 +24,8 @@ object Tableau {
         val echeances: List<Echeancier.Ligne>,
         /** Virements repérés dans l'historique d'ici la paie, montrés mais jamais comptés. */
         val nonComptees: List<Echeancier.Ligne>,
+        /** Prélèvements qui peuvent s'ajouter d'ici la paie : signalés, jamais déduits. */
+        val possibles: List<Possibles.Possible>,
         val situation: Rythme.Situation,
         val vie: Rythme.Filtre,
     )
@@ -40,7 +42,7 @@ object Tableau {
         val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
         val next = PayCycle.nextPay(cfg, today)
         val calendrier = Echeancier.calendrier(wallets, txs, rules, today, cats, exclus)
-        val comptees = Echeancier.comptees(calendrier, rules, txs, cats, next?.date)
+        val comptees = Echeancier.comptees(calendrier, rules, txs, cats, next?.date, wallets)
         val vie = Rythme.Filtre(wallets, txs, cats, today, exclus)
         val semaines = Rythme.semaines(txs, vie, today, cfg.paydays)
         val besoin = Rythme.besoin(semaines)
@@ -48,10 +50,10 @@ object Tableau {
         val s = Rythme.situation(wallets, txs, cats, today, period, safe, comptees, vie, semaines, besoin, enDirectCents + enAttenteCents)
         val employeurs = Salary.employerKeys(txs, cats)
         val horizon = SafeToSpend.horizon(next, period, today)
-        return Resultat(period, FinanceEngine.availableBalance(wallets, txs), enDirectCents, epargnePrevueCents, safe,
-            comptees.filter { !it.date.isAfter(horizon) },
+        val comptesDIciLa = comptees.filter { !it.date.isAfter(horizon) }
+        return Resultat(period, FinanceEngine.availableBalance(wallets, txs), enDirectCents, epargnePrevueCents, safe, comptesDIciLa,
             calendrier.filter { !it.sortie && it.source == Echeancier.Source.REPEREE && !it.date.isAfter(horizon) && it.key.removePrefix("+") !in employeurs },
-            s, vie)
+            Possibles.detecter(wallets, txs, cats, today, horizon, comptesDIciLa, exclus), s, vie)
     }
 
     /** Épargne du plan validé qui reste à verser. */

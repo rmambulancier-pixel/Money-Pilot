@@ -38,6 +38,7 @@ import app.moneypilot.ui.components.BackTopBar
 import app.moneypilot.ui.components.MpCard
 import app.moneypilot.ui.components.MpLazyColumn
 import app.moneypilot.ui.components.SectionTitle
+import app.moneypilot.ui.components.frShort
 import app.moneypilot.ui.theme.expenseColor
 import app.moneypilot.ui.theme.incomeColor
 import java.time.LocalDate
@@ -159,16 +160,16 @@ fun PlanScreen(vm: MainViewModel) {
                 }
                 if (p.charges.isNotEmpty()) {
                     item { SectionTitle("Prélèvements comptés") }
-                    p.charges.forEach { c ->
-                        item {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                Text("${c.date.dayOfMonth}/${c.date.monthValue}  ${c.label}", Modifier.weight(1f), maxLines = 1,
-                                    style = MaterialTheme.typography.bodyMedium)
-                                Text(Money.format(-c.amountCents, signed = true), color = expenseColor())
-                                if (c.source == app.moneypilot.domain.Echeancier.Source.REPEREE) TextButton(onClick = {
-                                    vm.settings?.let { it.echeancierExclus = it.echeancierExclus + app.moneypilot.domain.Echeancier.exclusion(c.key, c.walletId) }
-                                    vm.reglagesModifies()
-                                }) { Text("Ignorer") }
+                    item {
+                        MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
+                            p.charges.forEach { c ->
+                                val repere = c.source == app.moneypilot.domain.Echeancier.Source.REPEREE
+                                app.moneypilot.ui.components.LignePrevue(
+                                    if (repere) app.moneypilot.domain.Contrats.nom(c.label) else c.label, c.date.frShort() + if (c.enRetard) " · en retard" else "",
+                                    Money.format(-c.amountCents, signed = true), expenseColor(), actions = if (!repere) emptyList() else listOf("Ne plus compter" to {
+                                        vm.settings?.let { it.echeancierExclus = it.echeancierExclus + app.moneypilot.domain.Echeancier.exclusion(c.key, c.walletId) }
+                                        vm.reglagesModifies()
+                                    }))
                             }
                         }
                     }

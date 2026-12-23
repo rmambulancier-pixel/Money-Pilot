@@ -112,6 +112,7 @@ class ScreensTest {
     @Test fun foyer() = run("foyer", famille = true) { vm, s -> app.moneypilot.ui.screens.FoyerScreen(vm, s) }
     @Test fun foyerASaisir() = run("foyer-a-saisir") { vm, s -> app.moneypilot.ui.screens.FoyerScreen(vm, s) }
     @Test fun plan() = run("plan", famille = true) { vm, _ -> app.moneypilot.ui.screens.PlanScreen(vm) }
+    @Test fun echeancesFamille() = run("echeances-famille", famille = true) { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun alertesFamille() = run("alertes-famille", famille = true) { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
     /** Widget compact 4 × 1 : le titre le plus long (36 caractères) reste entier, le statut est au-dessus. */
     @Test fun widgetCompact() = run("widget-compact") { _, _ ->
@@ -167,16 +168,23 @@ class ScreensTest {
         for (k in 7 downTo 0) {
             val m = java.time.YearMonth.from(today).minusMonths(k.toLong())
             val paie = m.atDay(4)
-            add(paie, 1_560_00, "Salaire", "VIR SALAIRE EMPLOYEUR EXEMPLE", perso)
+            add(paie, 1_640_00, "Salaire", "VIR SALAIRE EMPLOYEUR EXEMPLE", perso)
             if (!paie.plusDays(1).isAfter(today)) {
-                txs += TransactionEntity(walletId = perso, amountCents = -1_525_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
-                txs += TransactionEntity(walletId = commun, amountCents = 1_525_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
+                txs += TransactionEntity(walletId = perso, amountCents = -1_605_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
+                txs += TransactionEntity(walletId = commun, amountCents = 1_605_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
             }
             add(m.atDay(6), -512_00, "Logement", "PRLV SEPA LOYER EXEMPLE")
             add(m.atDay(9), -74_90, "Énergie", "PRLV SEPA ELECTRICITE EXEMPLE")
             add(m.atDay(24), -13_49, "Télécom et abonnements", "STREAMING EXEMPLE", perso)
             add(m.atDay(26), -10_99, "Télécom et abonnements", "MUSIQUE EXEMPLE", perso)
-            add(m.atDay(28), -39_99, "Assurances", "PRLV SEPA ASSURANCE EXEMPLE")
+            // Deux voitures chez le même assureur, le même jour.
+            add(m.atDay(28), -39_99, "Assurances", "ASSUREUR AUTO--EX111 RQ202600$k Assureur")
+            add(m.atDay(28), -27_50, "Assurances", "ASSUREUR AUTO--EX222 RQ202600$k Assureur")
+            // Mobile : un mois sauté puis une facture double, et plus rien depuis l'avant-dernier mois.
+            if (k != 4 && k > 1) add(m.atDay(14), if (k == 3) -45_98 else -22_99, "Télécom et abonnements", "MOBILE EXEMPLE Forfait")
+            // Fibre : le dernier prélèvement est revenu sur le compte.
+            add(m.atDay(10), -34_99, "Télécom et abonnements", "OPERATEUR EXEMPLE Fibre")
+            if (k == 0) add(m.atDay(18), 34_99, "Virements reçus", "Refund Operateur Exemple")
             add(m.atDay(12), 160_00 + k * 1_000L, "Virements reçus", "Virement de Camille Exemple")
             // Gros plein de courses après la paie, puis de petits achats de plus en plus rares.
             listOf(5 to 188_00L, 7 to 96_50L, 8 to 64_20L, 11 to 121_80L, 13 to 57_40L, 15 to 83_10L, 18 to 42_60L, 21 to 38_90L, 25 to 27_30L)

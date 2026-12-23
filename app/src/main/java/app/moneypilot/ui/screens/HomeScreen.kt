@@ -248,7 +248,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
 
         tableau?.takeIf { hasData }?.let { t ->
             item { HeroCard(t, today, notYet != 0L) { vm.push(Route.Foyer) } }
-            item { SemaineCard(t.situation, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { vm.push(Route.Foyer) } }
+            item { SemaineCard(t.situation, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), t.possibles) { vm.push(Route.Foyer) } }
         }
 
         // ---- À voir : une tuile par sujet, un chiffre et deux lignes au plus ----
