@@ -212,7 +212,12 @@ Limites connues : accès valable jusqu'à 180 jours selon la banque, puis renouv
 
 ## Compilation par GitHub Actions
 
-Le workflow `.github/workflows/build-apk.yml` lance les tests unitaires, compile l'APK release signé et le publie en artefact.
+Le workflow `.github/workflows/build-apk.yml` se lance uniquement à la main, après accord explicite.
+
+- Voie normale : l'APK est compilé et testé hors de GitHub, non signé, puis déposé sur une branche de transport par `scripts/deposer-apk.sh`. GitHub contrôle le fichier (SHA-256 annoncé, commit, paquet, version, absence de signature), le signe, vérifie le certificat, publie la version et supprime la branche. Moins d'une minute attendue.
+- Secours : sans `sha256`, GitHub compile et signe tout, en 5 à 7 minutes.
+
+La clé ne sort jamais des secrets GitHub.
 
 ### Signature (à faire une seule fois)
 
