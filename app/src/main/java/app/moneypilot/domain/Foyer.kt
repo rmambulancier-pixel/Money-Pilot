@@ -150,8 +150,8 @@ data class Foyer(val adultes: Int = 0, val enfants: Int = 0, val animaux: Int = 
         /** Texte de la demande, à relire et à envoyer soi-même : rien ne part tout seul. */
         fun demandeAcompte(today: LocalDate): String {
             val mois = today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.FRENCH)
-            return "Bonjour, je vous demande un acompte sur mon salaire ${if (mois.first() in "ao") "d'" else "de "}$mois, pour la quinzaine déjà travaillée, soit la moitié de ma rémunération mensuelle, " +
-                "comme le prévoit l'article L3242-1 du Code du travail. Pouvez-vous me confirmer la date du virement ? Merci d'avance."
+            return "Bonjour, j'ai besoin d'un acompte sur mon salaire ${if (mois.first() in "ao") "d'" else "de "}$mois, pour la quinzaine déjà travaillée, soit la moitié de ma rémunération mensuelle " +
+                "(article L3242-1 du Code du travail). Pouvez-vous me dire quand le virement pourra partir ? Merci pour votre aide."
         }
 
         private val ALLOCATIONS = listOf("CAF", "MSA", "ALLOCATIONS FAMILIALES", "CAISSE D ALLOCATIONS")
