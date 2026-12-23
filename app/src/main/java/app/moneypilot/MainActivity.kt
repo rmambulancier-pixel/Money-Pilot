@@ -16,6 +16,7 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -324,7 +325,8 @@ class MainActivity : FragmentActivity() {
                 }
             },
         ) { pad ->
-            Surface(Modifier.fillMaxSize().padding(pad)) {
+            // Marges système déjà appliquées ici : sans les « consommer », la barre de titre des sous-écrans les ajoutait une 2e fois.
+            Surface(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                 when (top) {
                     null -> when (tab) {
                         Tab.HOME -> HomeScreen(vm, app.settings.lastBackupAt, bankService.isConfigured, app.settings) { vm.autoSync(bankService, force = true) }

@@ -315,35 +315,29 @@ fun ScheduleScreen(vm: MainViewModel) {
             if (calendrier.isEmpty()) item {
                 Text("Rien d'attendu sur les comptes courants.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(calendrier, key = { "c${it.key}-${it.walletId}-${it.date}" }) { l ->
-                val manque = manques.firstOrNull { it.ligne == l }
-                val wallet = wallets.firstOrNull { it.id == l.walletId }?.name.orEmpty()
-                ListItem(
-                    headlineContent = { Text(l.label, maxLines = 1) },
-                    supportingContent = {
-                        Column {
-                            Text(l.date.frShort() + (if (l.enRetard) " · en retard" else "") + " · $wallet" +
-                                if (l.source == app.moneypilot.domain.Echeancier.Source.REPEREE) " · repéré" else "")
-                            manque?.let { Text("Il manquera ${Money.format(it.manqueCents)}", color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall) }
-                        }
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(Money.format(-l.amountCents, signed = true), color = if (l.sortie) expenseColor() else incomeColor())
-                            if (l.source == app.moneypilot.domain.Echeancier.Source.REPEREE && l == calendrier.first { it.key == l.key && it.walletId == l.walletId }) {
-                                TextButton(onClick = {
-                                    vm.run("Échéance « ${l.label} » ajoutée") { saveRule(app.moneypilot.domain.Echeancier.enEcheance(l, txs, today)) }
-                                }) { Text("Ajouter") }
-                                TextButton(onClick = {
+            if (calendrier.isNotEmpty()) item {
+                app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = 4.dp) {
+                    calendrier.forEach { l ->
+                        val repere = l.source == app.moneypilot.domain.Echeancier.Source.REPEREE
+                        val nom = if (repere) app.moneypilot.domain.Contrats.nom(l.label) else l.label
+                        // Un même prélèvement revient parfois deux fois en 31 jours : ses actions sont sur la première ligne.
+                        val premier = l == calendrier.first { it.key == l.key && it.walletId == l.walletId && it.amountCents == l.amountCents }
+                        app.moneypilot.ui.components.LignePrevue(
+                            nom, l.date.frShort() + (if (l.enRetard) " · en retard" else "") + " · ${wallets.firstOrNull { it.id == l.walletId }?.name.orEmpty()}" + if (repere) " · repéré" else "",
+                            Money.format(-l.amountCents, signed = true), if (l.sortie) expenseColor() else incomeColor(),
+                            manques.firstOrNull { it.ligne == l }?.let { "Il manquera ${Money.format(it.manqueCents)}" },
+                            if (!repere || !premier) emptyList() else listOf(
+                                "Ajouter aux échéances" to { vm.run("Échéance « $nom » ajoutée") { saveRule(app.moneypilot.domain.Echeancier.enEcheance(l, txs, today)) } },
+                                "Ne plus compter" to {
                                     exclus = exclus + app.moneypilot.domain.Echeancier.exclusion(l.key, l.walletId)
                                     vm.settings?.echeancierExclus = exclus
-                                    vm.toast("« ${l.label.take(30)} » n'est plus compté comme prélèvement")
-                                }) { Text("Ignorer") }
-                            }
-                        }
-                    },
-                )
+                                    vm.reglagesModifies()
+                                    vm.toast("« $nom » n'est plus compté comme prélèvement")
+                                },
+                            ),
+                        )
+                    }
+                }
             }
             if (suspicious.isNotEmpty()) item {
                 app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

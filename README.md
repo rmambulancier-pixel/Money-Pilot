@@ -3,11 +3,20 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.22.0**
+Version actuelle : **0.23.0**
+
+## Nouveautés de la v0.23.0 (prélèvements mieux comptés)
+
+- Contrats du foyer (logement, énergie, télécom, assurances, crédits, impôts) reconnus tous comptes courants réunis et montant par montant : deux voitures chez le même assureur, deux forfaits chez le même opérateur, un loyer passé d'un compte à l'autre ou un libellé écrit dans un autre ordre sont maintenant comptés dans ce qu'il reste. Un passage en avance vaut pour le mois suivant, une facture double règle le mois manqué, une échéance saisie ne couvre que le contrat de son montant.
+- « Possible en plus » (Budget du foyer) : prélèvement revenu sur le compte et pas repayé, facture jamais passée chez un marchand qui a déjà rattrapé un mois par une facture double, contrat qui peut tomber avant la paie. Signalés avec leur raison, jamais déduits, et dits dès l'accueil quand ils changent la conclusion. Alerte quand un prélèvement revient sur le compte. « Ignorer » n'écarte que ce signalement.
+- Semaine habituelle : moyenne des semaines du milieu, une fois écartés le quart le plus cher et le quart le moins cher. Semaine économe : moyenne du quart le moins cher, un niveau vraiment vécu. Après un dépassement, la semaine garde de quoi finir, pris sur ce qui reste jusqu'à la paie.
+- « Pour tenir » ne promet plus d'argent qui n'existe pas : les petits achats ne sont proposés que s'il reste de quoi en faire, le réassort déjà payé n'est plus chiffré. En plus : ventes pas encore virées (Étal) et acompte sur salaire, avec le texte de la demande à relire et à envoyer soi-même.
+- Compte commun reconnu aussi par le nom que lui donne la banque. Un virement entre deux comptes courants du foyer n'est jamais compté comme un prélèvement.
+- Échéances et Plan du mois : noms courts, date et compte sur une ligne, actions dans un menu. Marge en double corrigée en haut des sous-écrans.
 
 ## Nouveautés de la v0.22.0 (budget du foyer)
 
-- Budget du foyer (Plus, Planifier ; touche la carte de l'accueil) : enveloppe de la semaine, ce qu'il reste jusqu'à la paie, enveloppes des semaines suivantes, et un verdict : ça tient, serré, ne tient pas, avec la date où l'argent s'arrête au rythme habituel. Le rythme est mesuré sur les 12 dernières semaines : semaine habituelle (médiane) et semaine économe (quart bas), hors prélèvements, épargne, voyages et boutique.
+- Budget du foyer (Plus, Planifier ; touche la carte de l'accueil) : enveloppe de la semaine, ce qu'il reste jusqu'à la paie, enveloppes des semaines suivantes, et un verdict : ça tient, serré, ne tient pas, avec la date où l'argent s'arrête au rythme habituel. Le rythme est mesuré sur les 12 dernières semaines : semaine habituelle et semaine économe, hors prélèvements, épargne, voyages et boutique.
 - Quand ça ne tient pas : ce qui peut aider, chiffré (abonnements avant la paie, épargne disponible, petits achats, réassort de la boutique).
 - Habitudes des dernières paies, vie courante semaine par semaine, et ce que MoneyPilot ne voit pas (compte non relié, allocations absentes, dépenses des enfants ou des animaux jamais classées). La composition du foyer se saisit dans l'écran : des nombres seulement, gardés sur le téléphone et dans la sauvegarde chiffrée.
 - Une notification par période de paie quand l'argent ne tiendra pas, une seconde seulement si la situation s'aggrave ; point de la semaine le lundi, désactivable. Sur l'écran verrouillé : « Budget du foyer », rien d'autre. Les montants des titres des autres notifications y sont masqués.

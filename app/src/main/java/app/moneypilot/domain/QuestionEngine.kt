@@ -77,7 +77,7 @@ class QuestionEngine(
             Intent.BUDGET_LEFT -> budgetLeft(category)
             Intent.LEFT_TO_LIVE -> leftToLive()
             Intent.SAFE_PER_DAY -> safePerDay()
-            Intent.HOLDS -> Answer(Rythme.phrase(tableau.situation) ?: "Il me faut au moins ${Rythme.SEMAINES_MIN} semaines de dépenses pour connaître le rythme du foyer.", true)
+            Intent.HOLDS -> Answer(Rythme.phrase(tableau.situation)?.let { listOfNotNull(it, Possibles.phrase(tableau.situation, tableau.possibles)).joinToString(" ") } ?: "Il me faut au moins ${Rythme.SEMAINES_MIN} semaines de dépenses pour connaître le rythme du foyer.", true)
             Intent.WEEK_LEFT -> Answer(Rythme.phraseSemaine(tableau.situation), true)
             Intent.BALANCE -> balance(q)
             Intent.TOP -> top(range)

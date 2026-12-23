@@ -13,7 +13,7 @@ import java.time.YearMonth
 object Alerts {
 
     enum class Level(val label: String) { URGENT("Urgent"), WATCH("À surveiller"), INFO("Pour info") }
-    enum class Kind { RHYTHM, FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY }
+    enum class Kind { RHYTHM, FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY, RETURNED }
 
     /**
      * text : phrase complète (notifications, historique) ; title et detail : présentation en carte.
@@ -40,6 +40,8 @@ object Alerts {
         exclus: Set<String> = emptySet(),
         /** Rythme du foyer (Tableau) : ce qui reste tient-il jusqu'à la paie ? */
         rythme: Rythme.Situation? = null,
+        /** Prélèvements possibles (Tableau) : seuls ceux qui sont revenus sur le compte font l'objet d'une alerte. */
+        possibles: List<Possibles.Possible> = emptyList(),
     ): List<Alert> {
         val out = mutableListOf<Alert>()
         val period = PayCycle.range(PayCycle.monthOf(today, cycle), cycle, today)
@@ -71,11 +73,13 @@ object Alerts {
         Echeancier.manques(wallets, txs, rules, today, cats = cats, exclus = exclus).forEach { m ->
             val d = m.ligne.date
             val quand = when (d) { today -> "aujourd'hui"; today.plusDays(1) -> "demain"; else -> "le ${d.dayOfMonth}/${d.monthValue}" }
-            val origine = if (m.ligne.source == Echeancier.Source.REPEREE) " (prélèvement habituel repéré)" else ""
+            val repere = m.ligne.source == Echeancier.Source.REPEREE
+            val origine = if (repere) " (prélèvement habituel repéré)" else ""
+            val nom = if (repere) Contrats.nom(m.ligne.label) else m.ligne.label
             out += Alert(Kind.FUNDS, Level.URGENT, "Il manquera ${Money.format(m.manqueCents)} sur ${m.walletName} $quand",
-                "${m.ligne.label.take(40)}$origine : ${Money.format(m.ligne.amountCents)}. Solde prévu avant : ${Money.format(m.soldeAvantCents)}.",
-                "${m.ligne.label} ${Money.format(m.ligne.amountCents)} $quand : il manquera ${Money.format(m.manqueCents)} sur ${m.walletName}",
-                "manque:${m.ligne.key}:${m.ligne.walletId}:$d", m.manqueCents)
+                "${nom.take(40)}$origine : ${Money.format(m.ligne.amountCents)}. Solde prévu avant : ${Money.format(m.soldeAvantCents)}.",
+                "$nom ${Money.format(m.ligne.amountCents)} $quand : il manquera ${Money.format(m.manqueCents)} sur ${m.walletName}",
+                "manque:${m.ligne.key}:${m.ligne.walletId}:$d:${m.ligne.amountCents}", m.manqueCents)
         }
         Insights.priceIncreases(txs, cats, today).filter { today.toEpochDay() - it.dateEpochDay <= 31 }.forEach {
             out += if (it.duplicate) Alert(Kind.DUPLICATE, Level.WATCH, "Deux prélèvements ${it.label.take(30)}",
@@ -124,6 +128,10 @@ object Alerts {
                     "Paie du relevé au ${f.dayOfMonth}/${f.monthValue} : ${SalaireAttendu.phrase(c)}",
                     "paie:${c.releve.fin}:${c.recuCents}:${c.releve.netAttenduCents}", kotlin.math.abs(c.ecartCents))
             }
+        possibles.filter { it.motif == Possibles.Motif.REVENU && !it.date.isBefore(today.minusDays(10)) }.forEach { p ->
+            val texte = "${Possibles.nom(p)}, ${Money.format(p.cents)} : ${Possibles.raison(p, today)}."
+            out += Alert(Kind.RETURNED, Level.WATCH, "Prélèvement revenu : ${Possibles.nom(p)}", texte, texte, "revenu:${p.key}:${p.date}", p.cents)
+        }
         links.filter { it.validUntilMillis - nowMillis < 7L * 86_400_000 }.map { it.bankName }.distinct().forEach {
             out += Alert(Kind.BANK, Level.URGENT, "Accès bancaire $it à renouveler", "Sans renouvellement, la synchronisation s'arrête. Plus → Connexion bancaire.",
                 "Accès bancaire $it à renouveler", "bank:$it")
@@ -165,6 +173,7 @@ object Alerts {
             n(Kind.BILL, "1 prélèvement imminent", "prélèvements imminents"),
             n(Kind.SAVINGS, "retraits d'épargne", "retraits d'épargne"),
             n(Kind.PAY, "1 écart de paie constaté", "écarts de paie constatés"),
+            n(Kind.RETURNED, "1 prélèvement revenu", "prélèvements revenus"),
         ).joinToString(" · ")
     }
 }

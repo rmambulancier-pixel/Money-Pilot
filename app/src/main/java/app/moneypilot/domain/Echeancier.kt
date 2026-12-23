@@ -9,8 +9,8 @@ import kotlin.math.abs
 
 /**
  * Calendrier des prélèvements des 31 prochains jours, compte courant par compte courant : les échéances saisies,
- * plus les prélèvements repérés tout seuls dans l'historique (même libellé chaque mois, montant stable, voir
- * Projection.monthlyFlows) qui ne correspondent à aucune échéance saisie.
+ * plus les prélèvements repérés tout seuls dans l'historique (contrats du foyer, voir [Contrats], et autres mouvements au
+ * même libellé et au montant stable chaque mois, voir Projection.monthlyFlows) qui ne correspondent à aucune échéance saisie.
  *
  * Alerte : si, dans les 3 prochains jours, un prélèvement trouvera un compte sans assez d'argent. Un compte Revolut ne
  * passe pas en négatif : le prélèvement serait rejeté. Les rentrées attendues ne comptent que si elles arrivent la
@@ -65,6 +65,16 @@ object Echeancier {
         return !Insights.regularDays(l.map { LocalDate.ofEpochDay(it.dateEpochDay).dayOfMonth })
     }
 
+    /** Contrats assez réguliers pour être comptés d'avance. Une échéance saisie du même marchand ne couvre que le contrat de son montant. */
+    private fun contrats(wallets: List<WalletEntity>, txs: List<TransactionEntity>, cats: List<app.moneypilot.data.db.CategoryEntity>, today: LocalDate) =
+        Contrats.series(Contrats.paiements(wallets, txs, cats, today)).filter { it.fiable(today) }
+
+    private fun couvert(s: Contrats.Serie, freres: Int, rules: List<RecurringRuleEntity>): Boolean = rules.any { r ->
+        r.active && r.kind == TxKind.EXPENSE && (
+            (Contrats.marchand(r.label) == s.marchand && (freres == 1 || Contrats.proche(r.amountCents, s.montantCents, 20))) ||
+                (Contrats.proche(r.amountCents, s.montantCents, 10) && abs(r.dayOfMonth - s.jour) <= 3))
+    }
+
     /** Clé d'un mouvement repéré que l'utilisateur a écarté (« Ignorer ») : marchand signé et compte. */
     fun exclusion(key: String, walletId: Long) = "$key|$walletId"
 
@@ -97,8 +107,17 @@ object Echeancier {
         val active = txs.filter { it.deletedAt == null }
         val m = YearMonth.from(today)
         val shopping = cats.filter { Text.fold(it.name) in Insights.SHOPPING }.map { it.id }.toSet()
-        return courants(wallets).flatMap { w ->
-            val flows = Projection.monthlyFlows(w.id, active, today).filter { !couvert(it, w.id, rules) && !achat(it, w.id, active, shopping, today) && exclusion(it.key, w.id) !in exclus }
+        val contrats = contrats(wallets, txs, cats, today)
+        val freres = contrats.groupingBy { it.marchand }.eachCount()
+        // Plus de quelques jours de retard : le mois s'est passé sans lui (Possibles le signale), on vise le suivant.
+        val lignesContrats = contrats.filter { !couvert(it, freres.getValue(it.marchand), rules) && cle(it.dernier) !in exclus }.flatMap { s ->
+            s.dates(today.minusDays(RETARD_JOURS)).takeWhile { !it.isAfter(today.plusDays(HORIZON_JOURS)) }.map { d ->
+                Ligne(signedKey(s.dernier), s.dernier.label, s.montantCents, maxOf(d, today), s.dernier.walletId, Source.REPEREE, enRetard = d.isBefore(today), jour = s.jour)
+            }
+        }
+        return lignesContrats + courants(wallets).flatMap { w ->
+            val flows = Projection.monthlyFlows(w.id, active, today).filter { !couvert(it, w.id, rules) && !achat(it, w.id, active, shopping, today) && exclusion(it.key, w.id) !in exclus &&
+                (it.amountCents > 0 || Contrats.marchand(it.label) !in freres) }
             flows.flatMap { f ->
                 // Combien de fois ce mouvement est déjà passé ce mois-ci (acompte puis solde : rang 0 puis 1).
                 val passes = active.count { it.walletId == w.id && signedKey(it) == f.key && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == m }
@@ -140,18 +159,22 @@ object Echeancier {
      * Lignes du calendrier comptées d'avance dans « ce qu'il reste » : tous les prélèvements, et les seuls revenus saisis
      * par l'utilisateur. Un virement seulement repéré dans l'historique (un proche, une vente) n'est pas une promesse :
      * il compte quand il arrive. L'avance de l'employeur est ajoutée par SafeToSpend. La paie elle-même, attendue à
-     * [prochainePaie], ouvre la période suivante.
+     * [prochainePaie], ouvre la période suivante. Un virement d'un compte courant du foyer à l'autre ne coûte rien.
      */
     fun comptees(
         calendrier: List<Ligne>, rules: List<RecurringRuleEntity>, txs: List<TransactionEntity>,
-        cats: List<app.moneypilot.data.db.CategoryEntity>, prochainePaie: LocalDate?,
+        cats: List<app.moneypilot.data.db.CategoryEntity>, prochainePaie: LocalDate?, wallets: List<WalletEntity> = emptyList(),
     ): List<Ligne> {
         val salaires = Salary.salaryCategoryIds(cats)
         val employeurs = Salary.employerKeys(txs, cats)
         val regles = rules.associateBy { it.id }
         fun paie(l: Ligne) = prochainePaie != null && !l.date.isBefore(prochainePaie.minusDays(5)) &&
             (l.ruleId?.let { regles[it]?.categoryId } in salaires || Text.merchantKey(l.label) in employeurs)
-        return calendrier.filter { it.sortie || (it.source == Source.SAISIE && !paie(it)) }
+        val courants = courants(wallets).map { it.id }.toSet()
+        val groupes = txs.filter { it.deletedAt == null && it.transferGroupId != null && it.walletId in courants }.groupBy { it.transferGroupId }.filterValues { it.size >= 2 }.keys
+        fun interne(l: Ligne) = l.source == Source.REPEREE && groupes.isNotEmpty() &&
+            txs.filter { it.deletedAt == null && it.walletId == l.walletId && signedKey(it) == l.key }.maxByOrNull { it.dateEpochDay }?.transferGroupId in groupes
+        return calendrier.filter { (it.sortie && !interne(it)) || (it.source == Source.SAISIE && !it.sortie && !paie(it)) }
     }
 
     /**

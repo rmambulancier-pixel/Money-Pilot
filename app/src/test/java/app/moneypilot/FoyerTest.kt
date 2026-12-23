@@ -92,6 +92,14 @@ class FoyerTest {
         assertEquals(210_00L, b.semaineCents)
     }
 
+    @Test fun habitudeEtEconomieMesureesSurDeVraiesSemaines() {
+        fun semaines(vararg euros: Int) = euros.mapIndexed { i, e -> Rythme.SemaineVecue(LocalDate.parse("2026-09-14").plusWeeks(i.toLong()), e * 100L, false) }
+        val b = Rythme.besoin(semaines(1_000, 100, 300, 200, 900, 90, 300, 200, 1_100, 110, 300, 200))!!
+        assertEquals("moyenne des six semaines du milieu", 250_00L, b.semaineCents)
+        assertEquals("moyenne des trois semaines les moins chères, vraiment vécues", 100_00L, b.economeCents)
+        assertNull(Rythme.besoin(semaines(100, 200, 300, 400, 500)))
+    }
+
     @Test fun historiqueCourtPasDeVerdict() {
         val recent = vie().filter { it.dateEpochDay >= LocalDate.parse("2026-11-09").toEpochDay() }
         val s = tableau(600_00, recent).situation
@@ -234,8 +242,10 @@ class FoyerTest {
         val s = tableau(600_00, txs).situation
         assertEquals(300_00L, s.depenseSemaineCents)
         assertTrue(s.resteSemaineCents < 0)
-        assertEquals("ce qui reste vraiment, pas plus", 600_00L, s.suivantes.sumOf { it.cents })
-        assertTrue(Rythme.phraseSemaine(s).startsWith("Semaine au-dessus de l'enveloppe"))
+        assertEquals("il faut vivre jusqu'à dimanche : 5 jours sur 27", 111_00L, s.dIciFinSemaineCents)
+        assertEquals("ce qui reste vraiment, pas plus", 600_00L, s.dIciFinSemaineCents + s.suivantes.sumOf { it.cents })
+        assertTrue(Rythme.phraseSemaine(s).startsWith("Il reste 111"))
+        assertTrue(Rythme.phraseSemaine(s).contains("a dépassé son enveloppe"))
     }
 
     @Test fun premiereSemaineCommenceALaPaie() {
@@ -391,10 +401,41 @@ class FoyerTest {
         val l = Foyer.Analyse.leviers(t.situation, Foyer.Habitudes(6, 4, 8, 60, 10, 7, 42_00), w, txs, cats, mercredi).associateBy { it.cible }
         assertEquals("le forfait mobile n'est pas un abonnement à arrêter", 12_99L, l[Foyer.Cible.ABONNEMENTS]!!.cents)
         assertEquals("1 abonnement passe avant la paie", l[Foyer.Cible.ABONNEMENTS]!!.titre)
-        assertFalse(l[Foyer.Cible.ABONNEMENTS]!!.detail.contains(".."))
+        assertTrue(l.values.none { it.detail.contains("..") })
         assertEquals(80_00L, l[Foyer.Cible.EPARGNE]!!.cents)
         assertEquals(42_00L * 27 / 14, l[Foyer.Cible.PETITS_ACHATS]!!.cents)
-        assertEquals(33_00L, l[Foyer.Cible.BOUTIQUE]!!.cents)
+        assertNull("déjà dépensé : rien à récupérer", l[Foyer.Cible.BOUTIQUE]!!.cents)
+        assertEquals("Pas de réassort avant la paie", l[Foyer.Cible.BOUTIQUE]!!.titre)
+        assertTrue(l[Foyer.Cible.BOUTIQUE]!!.detail.contains("33"))
+        assertNull("rien à virer, pas de paie connue", l[Foyer.Cible.SALAIRE])
+    }
+
+    @Test fun pasDEconomieSurDeLArgentQuiNExistePas() {
+        val txs = vie()
+        val petits = Foyer.Habitudes(6, 4, 8, 60, 10, 12, 100_00)
+        fun leviers(solde: Long) = listOf(compte(solde, txs), livret).let { w ->
+            Foyer.Analyse.leviers(Tableau.calculer(w, txs, emptyList(), cats, cycle, mercredi).situation, petits, w, txs, cats, mercredi)
+        }
+        assertTrue(leviers(500_00).any { it.cible == Foyer.Cible.PETITS_ACHATS })
+        assertTrue("385 € de petits achats d'ici la paie, il en reste 100", leviers(100_00).none { it.cible == Foyer.Cible.PETITS_ACHATS })
+    }
+
+    @Test fun ventesAVirerEtAcompte() {
+        val w = listOf(compte(100_00, vie()), livret)
+        val s = Tableau.calculer(w, vie(), emptyList(), cats, cycle, mercredi).situation
+        assertEquals(Rythme.Verdict.NE_TIENT_PAS, s.verdict)
+        fun leviers(jour: String, aVirer: Long = 0, salarie: Boolean = true) = Foyer.Analyse.leviers(s, null, w, vie(), cats, LocalDate.parse(jour), aVirer, salarie)
+        assertEquals(listOf(48_00L), leviers("2026-12-10", 48_00).map { it.cents })
+        assertTrue("première quinzaine : pas encore de droit à l'acompte", leviers("2026-12-15").isEmpty())
+        val acompte = leviers("2026-12-16").single()
+        assertEquals(Foyer.Cible.SALAIRE, acompte.cible)
+        assertNull("jamais présenté comme un gain", acompte.cents)
+        assertTrue(acompte.detail.contains("retiré de la paie suivante"))
+        assertTrue(leviers("2026-12-16", salarie = false).isEmpty())
+        assertTrue(Foyer.Analyse.demandeAcompte(LocalDate.parse("2026-12-16")).contains("mon salaire de décembre,"))
+        assertTrue(Foyer.Analyse.demandeAcompte(LocalDate.parse("2026-08-20")).contains("mon salaire d'août,"))
+        val large = Tableau.calculer(listOf(compte(5_000_00, vie())), vie(), emptyList(), cats, cycle, mercredi).situation
+        assertTrue("inutile quand ça tient", Foyer.Analyse.leviers(large, null, w, vie(), cats, LocalDate.parse("2026-12-20"), 0, true).isEmpty())
     }
 
     @Test fun anglesMortsSelonLeFoyer() {
@@ -409,6 +450,16 @@ class FoyerTest {
             tx(LocalDate.parse("2026-11-02"), -45_00, "VETERINAIRE EXEMPLE", animaux))
         assertEquals(listOf("Le compte de Camille"), titres(Foyer(2, 3, 2), vus))
         assertEquals("historique trop court : rien à en dire", emptyList<Any>(), Foyer.Analyse.anglesMorts(Foyer(2, 3, 2), w, vie().takeLast(3), cats, mercredi))
+    }
+
+    @Test fun compteCommunReconnuParLaLiaisonBancaire() {
+        val renomme = WalletEntity(4, "Quotidien", WalletType.COURANT, 0)
+        val w = listOf(compte(500_00, vie()), renomme)
+        val apports = (9..11).map { tx(LocalDate.of(2026, it, 12), 150_00, "Virement de Camille Exemple", recus, wallet = 4) }
+        fun titres(liens: List<BankLinkEntity>) = Foyer.Analyse.anglesMorts(Foyer(2, 0, 0), w, vie() + apports, cats, mercredi, liens).map { it.titre }
+        assertEquals(emptyList<String>(), titres(emptyList()))
+        val liaison = BankLinkEntity(1, "uid1", 4, "BANQUE EXEMPLE", "Titulaire Exemple & Camille Exemple", "FR76••••", "s1", 0L)
+        assertEquals(listOf("Le compte de Camille"), titres(listOf(liaison)))
     }
 
     // ---------- Détails pour Centre ----------

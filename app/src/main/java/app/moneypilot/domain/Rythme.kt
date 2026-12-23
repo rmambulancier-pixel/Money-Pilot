@@ -17,8 +17,10 @@ import java.time.temporal.TemporalAdjusters
  *
  * - vie courante : dépenses des comptes courants, remboursements déduits, hors prélèvements mensuels (saisis ou repérés),
  *   contrats, impôts, épargne, voyages et achats pour la revente ;
- * - besoin habituel : la semaine médiane (une grosse dépense isolée ne la déplace pas) ;
- * - semaine économe : le quart des semaines les moins chères, un niveau déjà tenu par le foyer.
+ * - semaine habituelle : moyenne de la moitié centrale des semaines, une fois écartés le quart le plus cher et le quart le
+ *   moins cher. La médiane seule sautait d'un tiers en deux semaines chez un foyer qui alterne semaines de paie et semaines
+ *   maigres, et donnait un montant qu'aucune semaine n'avait vu ;
+ * - semaine économe : moyenne du quart le moins cher (3 semaines sur 12), un niveau que le foyer a vraiment tenu.
  *
  * Les rentrées sans date fixe (virements d'un proche, ventes) ne sont jamais comptées d'avance : elles sont seulement
  * signalées, et entrent dans l'enveloppe quand elles arrivent.
@@ -29,8 +31,7 @@ object Rythme {
     const val SEMAINES_MIN = 6
 
     /** Catégories de contrats et de charges : elles ne disent rien du coût d'une semaine ordinaire. */
-    private val HORS_VIE_COURANTE = setOf("LOGEMENT", "LOYER", "ENERGIE", "TELECOM ET ABONNEMENTS", "ASSURANCES", "CREDITS", "CREDIT",
-        "IMPOTS ET TAXES", "IMPOTS", "FRAIS BANCAIRES", "EPARGNE ET INVESTISSEMENTS", "ACHATS POUR LA REVENTE", "VOYAGES")
+    private val HORS_VIE_COURANTE = Contrats.CATEGORIES + setOf("FRAIS BANCAIRES", "EPARGNE ET INVESTISSEMENTS", "ACHATS POUR LA REVENTE", "VOYAGES")
 
     private fun day(t: TransactionEntity) = LocalDate.ofEpochDay(t.dateEpochDay)
     fun lundi(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -54,21 +55,14 @@ object Rythme {
     // ---------- Besoin ----------
 
     data class Besoin(
-        /** Semaine habituelle (médiane) et semaine économe (quart bas). */
+        /** Semaine habituelle (moyenne de la moitié centrale) et semaine économe (moyenne du quart le moins cher). */
         val semaineCents: Long, val economeCents: Long, val semaines: Int,
     ) {
         val jourCents get() = semaineCents / 7
         val economeJourCents get() = economeCents / 7
     }
 
-    /** Quantile avec interpolation, sur une liste triée. */
-    private fun quantile(sorted: List<Long>, num: Int, den: Int): Long {
-        if (sorted.isEmpty()) return 0
-        val pos = (sorted.size - 1) * num
-        val i = pos / den
-        val r = pos % den
-        return if (r == 0) sorted[i] else sorted[i] + (sorted[i + 1] - sorted[i]) * r / den
-    }
+    private fun mediane(l: List<Long>): Long = l.sorted().let { s -> if (s.isEmpty()) 0 else (s[(s.size - 1) / 2] + s[s.size / 2]) / 2 }
 
     data class SemaineVecue(val debut: LocalDate, val depenseCents: Long, val avecPaie: Boolean)
 
@@ -95,8 +89,10 @@ object Rythme {
     fun besoin(semaines: List<SemaineVecue>): Besoin? {
         if (semaines.size < SEMAINES_MIN) return null
         val s = semaines.map { it.depenseCents }.sorted()
-        val m = quantile(s, 1, 2)
-        return if (m <= 0) null else Besoin(m, quantile(s, 1, 4), s.size)
+        val quart = s.size / 4
+        fun moyenne(l: List<Long>) = l.sum() / l.size
+        val habituelle = moyenne(s.subList(quart, s.size - quart))
+        return if (habituelle <= 0) null else Besoin(habituelle, moyenne(s.take(quart)), s.size)
     }
 
     /** Rentrées des comptes courants hors employeur, par semaine (médiane) : virements de proches, ventes, prestations. */
@@ -108,7 +104,7 @@ object Rythme {
         val l = parSemaine(txs, today, premier, SEMAINES) { t ->
             t.deletedAt == null && t.kind == TxKind.INCOME && t.walletId in ids && t.categoryId !in salaires && Text.merchantKey(t.label) !in employeurs
         }
-        return if (l.size < SEMAINES_MIN) 0 else quantile(l.map { it.second }.sorted(), 1, 2)
+        return if (l.size < SEMAINES_MIN) 0 else mediane(l.map { it.second })
     }
 
     // ---------- Ça tient ? ----------
@@ -146,6 +142,11 @@ object Rythme {
         /** Enveloppe de la semaine en cours et vie courante déjà dépensée depuis son début. */
         val semaine: Enveloppe,
         val depenseSemaineCents: Long,
+        /**
+         * Ce qui peut encore être dépensé d'ici la fin de la semaine : le reste de l'enveloppe, ou, si elle est dépassée, la
+         * part de ces jours dans ce qui reste jusqu'à la paie (il faut bien vivre jusqu'à dimanche).
+         */
+        val dIciFinSemaineCents: Long,
         /** Enveloppes des semaines suivantes jusqu'à la paie, avec ce qui restera vraiment. */
         val suivantes: List<Enveloppe>,
         /** Prélèvements attendus d'ici la paie. */
@@ -238,12 +239,14 @@ object Rythme {
         val depense = (-txs.filter { !day(it).isBefore(debutSemaine) && it.dateEpochDay <= today.toEpochDay() && vie(it) }.sumOf { it.amountCents } - enCoursCents)
             .coerceAtLeast(0)
         val semaine = repartir(reste + depense, debutSemaine, fin).first()
+        val joursSemaine = (ChronoUnit.DAYS.between(today, semaine.fin) + 1).coerceAtLeast(1)
+        val dIciFinSemaine = if (semaine.cents >= depense) semaine.cents - depense else if (joursSemaine >= jours) reste else reste * joursSemaine / jours / 100 * 100
         val apres = semaine.fin.plusDays(1)
-        val suivantes = if (apres.isAfter(fin)) emptyList() else repartir(reste - (semaine.cents - depense).coerceAtLeast(0), apres, fin)
+        val suivantes = if (apres.isAfter(fin)) emptyList() else repartir(reste - dIciFinSemaine, apres, fin)
 
         return Situation(today, debut, fin, safe.next != null, jours, reste, tresorerie, vecues, besoin, verdict, rupture,
             (-bas).coerceAtLeast(0), (-basEconome).coerceAtLeast(0), if (besoin == null) 0 else bas.coerceAtLeast(0),
-            semaine, depense, suivantes, utiles.filter { it.sortie }, rentreesLibres(wallets, txs, cats, today))
+            semaine, depense, dIciFinSemaine, suivantes, utiles.filter { it.sortie }, rentreesLibres(wallets, txs, cats, today))
     }
 
     // ---------- Phrases ----------
@@ -287,8 +290,8 @@ object Rythme {
     /** Ce qu'il reste de la semaine, en une phrase. */
     fun phraseSemaine(s: Situation): String = when {
         s.resteSemaineCents >= 0 -> "Il reste ${Resume.euros(s.resteSemaineCents)} jusqu'à ${finSemaine(s)}, sur ${Money.formatWhole(s.semaine.cents)} pour la semaine."
-        else -> "Semaine au-dessus de l'enveloppe : ${Money.formatWhole(s.depenseSemaineCents)} dépensés pour ${Money.formatWhole(s.semaine.cents)} prévus." +
-            (s.suivantes.firstOrNull()?.let { " La suivante passe à ${Resume.euros(it.cents)}." } ?: "")
+        else -> "Il reste ${Resume.euros(s.dIciFinSemaineCents)} jusqu'à ${finSemaine(s)} : la semaine a dépassé son enveloppe de ${Money.formatWhole(-s.resteSemaineCents)} " +
+            "(${Money.formatWhole(s.depenseSemaineCents)} dépensés pour ${Money.formatWhole(s.semaine.cents)} prévus)."
     }
 
     /**

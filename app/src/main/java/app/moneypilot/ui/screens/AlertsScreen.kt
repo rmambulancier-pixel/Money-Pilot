@@ -60,7 +60,7 @@ fun rememberAlerts(vm: MainViewModel): List<Alerts.Alert> {
     return androidx.compose.runtime.produceState(emptyList<Alerts.Alert>(), wallets, cats, txs, budgets, rules, links, cycle, paie, tableau) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             Alerts.list(wallets, cats, txs, budgets, rules, links, LocalDate.now(), System.currentTimeMillis(), cycle, paie,
-                vm.settings?.echeancierExclus.orEmpty(), tableau?.situation)
+                vm.settings?.echeancierExclus.orEmpty(), tableau?.situation, tableau?.possibles.orEmpty())
         }
     }.value
 }
@@ -74,7 +74,7 @@ fun levelColor(l: Alerts.Level): Color = when (l) {
 
 private fun icon(k: Alerts.Kind): ImageVector = when (k) {
     Alerts.Kind.RHYTHM, Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> Icons.Filled.Warning
-    Alerts.Kind.BILL, Alerts.Kind.PAY -> MpIcons.Calendar
+    Alerts.Kind.BILL, Alerts.Kind.PAY, Alerts.Kind.RETURNED -> MpIcons.Calendar
     Alerts.Kind.BUDGET -> MpIcons.BarChart
     Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> MpIcons.Sparkle
     Alerts.Kind.SAVINGS -> MpIcons.Flag
@@ -109,7 +109,7 @@ fun AlertsSummaryCard(list: List<Alerts.Alert>, onOpen: () -> Unit, modifier: Mo
 fun AlertsScreen(vm: MainViewModel) {
     val list = rememberAlerts(vm)
     fun open(a: Alerts.Alert) = when (a.kind) {
-        Alerts.Kind.RHYTHM -> vm.push(Route.Foyer)
+        Alerts.Kind.RHYTHM, Alerts.Kind.RETURNED -> vm.push(Route.Foyer)
         Alerts.Kind.BUDGET -> vm.selectTab(Tab.BUDGETS)
         Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> vm.push(Route.Subscriptions)
         Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> vm.push(Route.Forecast)
@@ -119,7 +119,7 @@ fun AlertsScreen(vm: MainViewModel) {
         Alerts.Kind.PAY -> vm.push(Route.Plan)
     }
     fun action(k: Alerts.Kind) = when (k) {
-        Alerts.Kind.RHYTHM -> "Voir le budget du foyer"
+        Alerts.Kind.RHYTHM, Alerts.Kind.RETURNED -> "Voir le budget du foyer"
         Alerts.Kind.BUDGET -> "Voir les budgets"
         Alerts.Kind.PRICE, Alerts.Kind.DUPLICATE -> "Voir les abonnements"
         Alerts.Kind.FORECAST, Alerts.Kind.FUNDS -> "Voir le solde prévu"
