@@ -8,6 +8,9 @@ import java.time.LocalDate
 object JointShare {
     data class Part(val who: String, val cents: Long, val count: Int)
 
+    const val MOI = "Toi (depuis tes comptes)"
+    const val AUTRES = "Recharges et autres"
+
     private fun looksJoint(s: String) = s.contains("&") || s.contains("joint", ignoreCase = true) || s.contains("commun", ignoreCase = true)
 
     /**
@@ -24,8 +27,8 @@ object JointShare {
         txs.filter { it.deletedAt == null && it.walletId == walletId && it.amountCents > 0 && LocalDate.ofEpochDay(it.dateEpochDay) in r }
             .groupBy { t ->
                 when {
-                    t.kind == TxKind.TRANSFER -> "Toi (depuis tes comptes)"
-                    else -> TransferDetector.firstName(t.label)?.lowercase()?.replaceFirstChar { it.titlecase() } ?: "Recharges et autres"
+                    t.kind == TxKind.TRANSFER -> MOI
+                    else -> TransferDetector.firstName(t.label)?.lowercase()?.replaceFirstChar { it.titlecase() } ?: AUTRES
                 }
             }
             .map { (who, l) -> Part(who, l.sumOf { it.amountCents }, l.size) }

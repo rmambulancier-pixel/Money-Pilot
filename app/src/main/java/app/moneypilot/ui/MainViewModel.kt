@@ -58,6 +58,7 @@ sealed interface Route {
     data object Savings : Route
     data object Boutique : Route
     data object Plan : Route
+    data object Foyer : Route
     data object Alerts : Route
     data object Investments : Route
     data object Subscriptions : Route
@@ -163,7 +164,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         if (t.isEmpty()) return
         if (QuestionEngine.isQuestion(t)) {
             val a = QuestionEngine(wallets.value, categories.value, transactions.value, budgets.value, rules.value, LocalDate.now(),
-                app.moneypilot.domain.PayCycle.range(currentMonth(), cycle.value, LocalDate.now()), cycle.value).answer(t)
+                app.moneypilot.domain.PayCycle.range(currentMonth(), cycle.value, LocalDate.now()), cycle.value, tableau.value).answer(t)
             chat.value = (listOf(ChatEntry(t, a.text, a.understood)) + chat.value).take(5)
             if (!a.understood) askAi(t)
             return
@@ -185,7 +186,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         viewModelScope.launch {
             if (model.refresh() != app.moneypilot.data.ai.LocalAi.State.AVAILABLE) return@launch
             replaceAnswer(q, "L'IA du téléphone réfléchit…", true)
-            val ctx = app.moneypilot.domain.AiPrompts.context(wallets.value, categories.value, transactions.value, rules.value, LocalDate.now())
+            val ctx = app.moneypilot.domain.AiPrompts.context(wallets.value, categories.value, transactions.value, rules.value, LocalDate.now(),
+                tableau.value?.situation, settings?.foyer ?: app.moneypilot.domain.Foyer())
             val text = try { model.ask(app.moneypilot.domain.AiPrompts.question(ctx, q)) } catch (e: Throwable) { "L'IA du téléphone n'a pas pu répondre (${e.message ?: "erreur"})." }
             replaceAnswer(q, text.ifBlank { "Pas de réponse de l'IA du téléphone." }, true)
         }
@@ -236,6 +238,52 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             .debounce(600)
             .mapLatest { i -> withContext(Dispatchers.Default) { app.moneypilot.ui.screens.computeForecasts(i.w, i.t, i.r, i.p, i.l) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), emptyList())
+
+    // ---------- Combien reste-t-il ----------
+
+    private val reglages = MutableStateFlow(0)
+    /** À appeler après avoir changé un réglage qui compte dans le calcul (prélèvement écarté, plan du mois). */
+    fun reglagesModifies() { reglages.value++ }
+
+    private class Donnees(
+        val w: List<WalletEntity>, val t: List<TransactionEntity>, val r: List<RecurringRuleEntity>, val c: List<CategoryEntity>,
+        val cycle: app.moneypilot.domain.PayCycle.Mode, val jour: Int,
+        val attente: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val direct: List<app.moneypilot.data.db.LiveOpEntity>,
+    )
+
+    private val donnees: Flow<Donnees> = combine(
+        combine(repo.wallets, repo.transactions, repo.rules, repo.categories) { w, t, r, c -> arrayOf(w, t, r, c) },
+        combine(cycleMode, cycleDay, reglages) { m, d, _ -> m to d }, pendingOps, repo.liveOps,
+    ) { base, (mode, jour), attente, direct ->
+        @Suppress("UNCHECKED_CAST")
+        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct)
+    }
+
+    private fun calculer(d: Donnees, epargne: Long?): app.moneypilot.domain.Tableau.Resultat {
+        val today = LocalDate.now()
+        val attente = d.attente.values.flatten()
+        val direct = app.moneypilot.domain.LiveOps.uncovered(d.direct, d.t, attente, today)
+        val plan = app.moneypilot.domain.PlanDuMois.decode(settings?.planDuMois.orEmpty())
+        return app.moneypilot.domain.Tableau.calculer(d.w, d.t, d.r, d.c, app.moneypilot.domain.PayCycle.config(d.cycle, d.jour, d.t, d.c), today,
+            direct.sumOf { it.amountCents }, attente.sumOf { it.amountCents }, settings?.echeancierExclus.orEmpty(),
+            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today))
+    }
+
+    /** Ce qu'il reste, calculé une seule fois pour l'accueil, le budget du foyer, le plan et les questions. Null tant que rien n'est lu. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val tableau: StateFlow<app.moneypilot.domain.Tableau.Resultat?> = donnees
+        .mapLatest { d -> sansPlanter { calculer(d, null) }.takeIf { d.w.isNotEmpty() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), null)
+
+    /** Le même calcul avec une épargne au choix (plan du mois, avant validation). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun tableauAvec(epargneCents: Long): Flow<app.moneypilot.domain.Tableau.Resultat?> =
+        donnees.mapLatest { d -> sansPlanter { calculer(d, epargneCents) }.takeIf { d.w.isNotEmpty() } }
+
+    /** Hors du fil d'affichage. Une donnée imprévue laisse l'écran sans chiffre et une trace au diagnostic, jamais un arrêt de l'app. */
+    private suspend fun <T> sansPlanter(calcul: () -> T): T? = withContext(Dispatchers.Default) {
+        runCatching(calcul).onFailure { app.moneypilot.diag.Diagnostics.error("budget du foyer", it.javaClass.simpleName) }.getOrNull()
+    }
 
     private class ForecastInput(
         val w: List<WalletEntity>, val t: List<TransactionEntity>, val r: List<RecurringRuleEntity>,

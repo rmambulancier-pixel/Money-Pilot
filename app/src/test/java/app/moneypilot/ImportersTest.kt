@@ -32,7 +32,7 @@ class ImportersTest {
 
         <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>30004<ACCTID>00012345678
         </BANKACCTFROM><BANKTRANLIST>
-        <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261112<TRNAMT>-45,90<FITID>A1B2C3<NAME>CB LECLERC<MEMO>12/11 MONT DE MARSAN
+        <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261112<TRNAMT>-45,90<FITID>A1B2C3<NAME>CB LECLERC<MEMO>12/11 BOURG EN BRESSE
         </STMTTRN>
         <STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261101120000<TRNAMT>2100.00<FITID>Z9<NAME>VIR SALAIRE
         </STMTTRN>
@@ -44,7 +44,7 @@ class ImportersTest {
         assertEquals(2, l.size)
         assertEquals(LocalDate.of(2026, 11, 12), l[0].date)
         assertEquals(-4590L, l[0].amountCents)
-        assertEquals("CB LECLERC 12/11 MONT DE MARSAN", l[0].label)
+        assertEquals("CB LECLERC 12/11 BOURG EN BRESSE", l[0].label)
         assertEquals("ofx:00012345678:A1B2C3", l[0].externalId)
         assertEquals(210000L, l[1].amountCents)
     }
@@ -63,7 +63,7 @@ class ImportersTest {
             Compte courant n° 123;;;
             Solde au 14/11/2026;1 234,56;;
             Date;Libellé;Montant;Date de valeur
-            12/11/2026;"CB LECLERC; MONT DE MARSAN";-45,90;12/11/2026
+            12/11/2026;"CB LECLERC; BOURG EN BRESSE";-45,90;12/11/2026
             12/11/2026;CB CAFE;-2,50;12/11/2026
             12/11/2026;CB CAFE;-2,50;12/11/2026
             01/11/2026;VIR SALAIRE;2 100,00;01/11/2026
@@ -71,7 +71,7 @@ class ImportersTest {
         """.trimIndent()
         val l = CsvParser.parse(csv.toByteArray(Charsets.UTF_8))
         assertEquals(4, l.size)
-        assertEquals("CB LECLERC; MONT DE MARSAN", l[0].label)
+        assertEquals("CB LECLERC; BOURG EN BRESSE", l[0].label)
         assertEquals(-250L, l[1].amountCents)
         // deux cafés identiques = deux opérations distinctes
         assertNotEquals(l[1].externalId, l[2].externalId)
@@ -139,15 +139,15 @@ Paiement par carte,Actuel,2025-06-01 10:00:00,2025-06-02 10:00:00,Leclerc,"-45,9
         val csv = """
 "Comptes courants Récapitulatifs",,,
 "Compte personnel (EUR)",,,
-"Numéro de compte (FR IBAN)","FR7628233000018084175907538","Date d'ouverture","25 févr. 2017"
+"Numéro de compte (FR IBAN)","FR7600000000000000000000011","Date d'ouverture","1 janv. 2020"
 "Compte joint (EUR)",,,
-"Numéro de compte (IBAN)","FR7628233000011511096510510","Date d'ouverture","1 déc. 2025"
+"Numéro de compte (IBAN)","FR7600000000000000000000022","Date d'ouverture","2 févr. 2021"
 "Comptes courants Relevés de transactions",,,
 "Compte personnel (EUR)",,,
 "Relevé des transactions",,,
 Date,Description,Catégorie,"Argent entrant/sortant",Solde,"Impôt retenu","Autres taxes",Frais
-"6 févr. 2024","Recharge via *3007",Rechargez,"122,55€","124,82€","0,00€","0,00€","0,00€"
-"6 août 2026","Frais d'abonnement Metal",Commerçant,"-18,99€","206,54€","0,00€","0,00€","18,99€"
+"6 févr. 2024","Recharge via *3333",Rechargez,"110,00€","112,30€","0,00€","0,00€","0,00€"
+"6 août 2026","Frais d'abonnement Metal",Commerçant,"-18,99€","200,00€","0,00€","0,00€","18,99€"
 "6 août 2026","À EUR Compte d&#39;épargne",Autres,"-1 000,00€","100,00€","0,00€","0,00€","0,00€"
 Total,,,"-896,44€",,,,
 ,,,
@@ -157,16 +157,16 @@ Date,Description,Catégorie,"Argent entrant/sortant",Solde
 ,,,
 "Compte joint (EUR)",,,
 Date,Description,Catégorie,"Argent entrant/sortant",Solde,"Impôt retenu","Autres taxes",Frais
-"5 janv. 2026","Paiement envoyé par MME X",Rechargez,"687,00€","687,00€","0,00€","0,00€","0,00€"
+"5 janv. 2026","Paiement envoyé par MME X",Rechargez,"450,00€","450,00€","0,00€","0,00€","0,00€"
 "Comptes épargne Transaction Statements",,,
 """
         val secs = app.moneypilot.domain.importing.RevolutStatementParser.parse(csv.toByteArray())
         assertEquals(2, secs.size)
-        assertEquals("FR7628233000018084175907538", secs[0].iban)
-        assertEquals(listOf(12255L, -1899L, -100000L), secs[0].lines.map { it.amountCents }) // frais déjà inclus
+        assertEquals("FR7600000000000000000000011", secs[0].iban)
+        assertEquals(listOf(11000L, -1899L, -100000L), secs[0].lines.map { it.amountCents }) // frais déjà inclus
         assertEquals(LocalDate.of(2026, 8, 6), secs[0].lines[1].date)
         assertEquals("À EUR Compte d'épargne", secs[0].lines[2].label)
-        assertEquals(68700L, secs[1].lines.single().amountCents)
+        assertEquals(45000L, secs[1].lines.single().amountCents)
         assert(app.moneypilot.domain.SavingsMoves.matches(secs[0].lines[2].label))
     }
 

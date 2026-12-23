@@ -68,6 +68,26 @@ object Echeancier {
     /** Clé d'un mouvement repéré que l'utilisateur a écarté (« Ignorer ») : marchand signé et compte. */
     fun exclusion(key: String, walletId: Long) = "$key|$walletId"
 
+    /**
+     * Clés (voir [exclusion]) des prélèvements mensuels de chaque compte courant, déjà saisis en échéance ou non, sauf ceux
+     * que l'utilisateur a écartés. Tout le reste des dépenses est de la vie courante (voir Rythme).
+     */
+    fun prelevements(
+        wallets: List<WalletEntity>, txs: List<TransactionEntity>, today: LocalDate,
+        cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(), exclus: Set<String> = emptySet(),
+    ): Set<String> {
+        val active = txs.filter { it.deletedAt == null }
+        val shopping = cats.filter { Text.fold(it.name) in Insights.SHOPPING }.map { it.id }.toSet()
+        return courants(wallets).flatMap { w ->
+            Projection.monthlyFlows(w.id, active, today)
+                .filter { it.amountCents < 0 && !achat(it, w.id, active, shopping, today) }
+                .map { exclusion(it.key, w.id) }
+        }.filter { it !in exclus }.toSet()
+    }
+
+    /** Clé d'une opération, comparable à celles de [prelevements]. */
+    fun cle(t: TransactionEntity) = exclusion(signedKey(t), t.walletId)
+
     /** Mouvements mensuels repérés automatiquement (sorties et rentrées), à venir sur l'horizon, hors échéances saisies et achats. */
     fun reperes(
         wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
@@ -115,6 +135,24 @@ object Echeancier {
     ): List<Ligne> =
         (saisies(wallets, txs, rules, today) + reperes(wallets, txs, rules, today, cats, exclus))
             .sortedWith(compareBy<Ligne> { it.date }.thenBy { if (it.sortie) 0 else 1 }.thenByDescending { it.amountCents })
+
+    /**
+     * Lignes du calendrier comptées d'avance dans « ce qu'il reste » : tous les prélèvements, et les seuls revenus saisis
+     * par l'utilisateur. Un virement seulement repéré dans l'historique (un proche, une vente) n'est pas une promesse :
+     * il compte quand il arrive. L'avance de l'employeur est ajoutée par SafeToSpend. La paie elle-même, attendue à
+     * [prochainePaie], ouvre la période suivante.
+     */
+    fun comptees(
+        calendrier: List<Ligne>, rules: List<RecurringRuleEntity>, txs: List<TransactionEntity>,
+        cats: List<app.moneypilot.data.db.CategoryEntity>, prochainePaie: LocalDate?,
+    ): List<Ligne> {
+        val salaires = Salary.salaryCategoryIds(cats)
+        val employeurs = Salary.employerKeys(txs, cats)
+        val regles = rules.associateBy { it.id }
+        fun paie(l: Ligne) = prochainePaie != null && !l.date.isBefore(prochainePaie.minusDays(5)) &&
+            (l.ruleId?.let { regles[it]?.categoryId } in salaires || Text.merchantKey(l.label) in employeurs)
+        return calendrier.filter { it.sortie || (it.source == Source.SAISIE && !paie(it)) }
+    }
 
     /**
      * Prélèvements des [jours] prochains jours qui trouveront leur compte sans assez d'argent. Solde de départ : solde

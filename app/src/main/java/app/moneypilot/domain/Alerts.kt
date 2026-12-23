@@ -13,7 +13,7 @@ import java.time.YearMonth
 object Alerts {
 
     enum class Level(val label: String) { URGENT("Urgent"), WATCH("À surveiller"), INFO("Pour info") }
-    enum class Kind { FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY }
+    enum class Kind { RHYTHM, FORECAST, FUNDS, BILL, BUDGET, PRICE, DUPLICATE, SAVINGS, BANK, PAY }
 
     /**
      * text : phrase complète (notifications, historique) ; title et detail : présentation en carte.
@@ -38,6 +38,8 @@ object Alerts {
         paie: SalaireAttendu.Document? = null,
         /** Prélèvements repérés écartés par l'utilisateur (Echeancier.exclusion). */
         exclus: Set<String> = emptySet(),
+        /** Rythme du foyer (Tableau) : ce qui reste tient-il jusqu'à la paie ? */
+        rythme: Rythme.Situation? = null,
     ): List<Alert> {
         val out = mutableListOf<Alert>()
         val period = PayCycle.range(PayCycle.monthOf(today, cycle), cycle, today)
@@ -55,9 +57,11 @@ object Alerts {
                 out += Alert(Kind.BILL, Level.INFO, "${it.rule.label} $whenTxt", "Prélèvement prévu de ${Money.format(it.rule.amountCents)}.",
                     "${it.rule.label} : ${Money.format(it.rule.amountCents)} le ${it.date.dayOfMonth}/${it.date.monthValue}", "bill:${it.rule.id}:${it.date}", it.rule.amountCents)
             }
+        // Le rythme du foyer dit déjà quand l'argent s'arrête : pas deux alertes pour la même chose.
+        val serre = rythme?.takeIf(::rythmeASignaler)
         val f = FinanceEngine.forecast(txs, rules, period, today)
         val available = FinanceEngine.availableBalance(wallets, txs)
-        if (f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
+        if (serre == null && f.pendingExpenseCents > 0 && available < f.pendingExpenseCents) {
             out += Alert(Kind.FUNDS, Level.URGENT, "Solde insuffisant pour les prochains prélèvements",
                 "Disponible ${Money.format(available)}, charges restant à payer d'ici la prochaine paie ${Money.format(f.pendingExpenseCents)}.",
                 "Solde disponible (${Money.format(available)}) inférieur aux charges restant à payer d'ici la prochaine paie (${Money.format(f.pendingExpenseCents)})",
@@ -83,7 +87,14 @@ object Alerts {
                 "Hausse de prix : ${it.label} passe de ${Money.format(it.beforeCents)} à ${Money.format(it.afterCents)} (+${it.pct} %, ${Money.format(it.yearlyExtraCents)} de plus par an)",
                 "price:${it.key}:${it.afterCents}", it.yearlyExtraCents, it.categoryId)
         }
-        Projection.household(wallets, txs, rules, today, 30)?.firstRisk?.let {
+        serre?.let { s ->
+            val phrase = Rythme.phrase(s).orEmpty()
+            val titre = if (s.verdict == Rythme.Verdict.SERRE) "Semaines économes à prévoir jusqu'à ${Rythme.jusque(s)}"
+                else "Au rythme habituel, l'argent s'arrête ${Rythme.jour(s.rupture!!, today)}"
+            out += Alert(Kind.RHYTHM, if (s.rupture!!.isAfter(today.plusDays(7))) Level.WATCH else Level.URGENT, titre, phrase, phrase,
+                "rythme:${s.debut}:${s.verdict}", if (s.verdict == Rythme.Verdict.SERRE) s.manqueCents else s.manqueEconomeCents)
+        }
+        if (serre == null) Projection.household(wallets, txs, rules, today, 30)?.firstRisk?.let {
             out += Alert(Kind.FORECAST, Level.URGENT, "Risque de découvert vers le ${it.date.dayOfMonth}/${it.date.monthValue}",
                 "Tes comptes courants réunis passeraient à ${Money.format(it.balanceCents)} au vu des 6 derniers mois.",
                 "Prévision : tes comptes courants passeraient sous zéro vers le ${it.date.dayOfMonth}/${it.date.monthValue} (${Money.format(it.balanceCents)} au total)",
@@ -120,11 +131,31 @@ object Alerts {
         return out.sortedBy { it.level.ordinal }
     }
 
+    /** Le jour de la paie et le lendemain, les versements et les gros prélèvements se croisent encore : on attend le surlendemain. */
+    fun rythmeASignaler(s: Rythme.Situation): Boolean = s.aSignaler && !s.today.isBefore(s.debut.plusDays(2))
+
+    /**
+     * Notification « l'argent ne tient pas » : une par période de paie, une seconde seulement si la situation s'aggrave.
+     * [deja] : marque de la dernière envoyée. Renvoie la marque à retenir, ou null s'il n'y a rien de nouveau à dire.
+     */
+    fun rythmeANotifier(s: Rythme.Situation, deja: String): String? {
+        if (!rythmeASignaler(s)) return null
+        val pire = "${s.debut}|${Rythme.Verdict.NE_TIENT_PAS}"
+        return "${s.debut}|${s.verdict}".takeIf { it != deja && deja != pire }
+    }
+
+    /** Point de la semaine : le lundi, ou le mardi si le téléphone n'a pas pu l'envoyer la veille. Même principe de marque. */
+    fun semaineANotifier(s: Rythme.Situation, deja: String): String? {
+        val lundi = Rythme.lundi(s.today)
+        return lundi.toString().takeIf { s.besoin != null && !s.today.isAfter(lundi.plusDays(1)) && it != deja }
+    }
+
     /** Résumé : « 6 budgets dépassés · 1 hausse de prix ». */
     fun summary(list: List<Alert>): String {
         val byKind = list.groupingBy { it.kind }.eachCount()
         fun n(k: Kind, one: String, many: String) = byKind[k]?.let { c -> if (c == 1) one else "$c $many" }
         return listOfNotNull(
+            n(Kind.RHYTHM, "budget du foyer serré", "budget du foyer serré"),
             n(Kind.FORECAST, "risque de découvert", "risques de découvert"),
             n(Kind.FUNDS, "solde insuffisant", "soldes insuffisants"),
             n(Kind.BANK, "accès bancaire à renouveler", "accès bancaires à renouveler"),

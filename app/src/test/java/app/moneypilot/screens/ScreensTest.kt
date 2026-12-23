@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -52,10 +53,10 @@ import java.time.LocalDate
 class ScreensTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun setup(heavy: Boolean = false): Pair<MainViewModel, AppSettings> {
+    private fun setup(heavy: Boolean = false, famille: Boolean = false): Pair<MainViewModel, AppSettings> {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
-        runBlocking { seed(db, heavy) }
+        runBlocking { if (famille) seedFamille(db) else seed(db, heavy) }
         val vm = MainViewModel(Repository(db))
         // Le ViewModel tourne sur le fil principal de Robolectric : on le fait avancer au lieu de le bloquer.
         val end = System.currentTimeMillis() + 20_000
@@ -64,6 +65,8 @@ class ScreensTest {
         }
         vm.setMonth(vm.currentMonth())
         val settings = AppSettings(ctx).apply { lastBackupAt = if (heavy) 0L else System.currentTimeMillis() }
+        vm.settings = settings
+        if (famille) settings.foyer = app.moneypilot.domain.Foyer(2, 3, 1)
         if (heavy) vm.pendingOps.value = mapOf(1L to listOf(
             app.moneypilot.domain.importing.ImportedLine("p1", LocalDate.now(), -23_40, "STATION TOTAL"),
             app.moneypilot.domain.importing.ImportedLine("p2", LocalDate.now(), -8_90, "BOULANGERIE DU MARCHE"),
@@ -85,9 +88,9 @@ class ScreensTest {
         compose.onRoot().captureRoboImage("build/screens/$name.png")
     }
 
-    private fun run(name: String, heavy: Boolean = false, content: @Composable (MainViewModel, AppSettings) -> Unit) {
+    private fun run(name: String, heavy: Boolean = false, famille: Boolean = false, content: @Composable (MainViewModel, AppSettings) -> Unit) {
         assumeTrue(System.getProperty("screens") == "true")
-        val (vm, s) = setup(heavy)
+        val (vm, s) = setup(heavy, famille)
         shot(name, dark = System.getProperty("screens.dark") == "true") { content(vm, s) }
     }
 
@@ -104,6 +107,27 @@ class ScreensTest {
     @Test fun alertes() = run("alertes") { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
     @Test fun echeances() = run("echeances") { vm, _ -> app.moneypilot.ui.screens.ScheduleScreen(vm) }
     @Test fun economies() = run("economies") { vm, _ -> app.moneypilot.ui.screens.SavingsPlanScreen(vm) }
+    /** Foyer fictif serré : paie au début du mois, compte commun, courses concentrées après la paie. */
+    @Test fun accueilFamille() = run("accueil-famille", famille = true) { vm, s -> HomeScreen(vm, s.lastBackupAt, true, s) {} }
+    @Test fun foyer() = run("foyer", famille = true) { vm, s -> app.moneypilot.ui.screens.FoyerScreen(vm, s) }
+    @Test fun foyerASaisir() = run("foyer-a-saisir") { vm, s -> app.moneypilot.ui.screens.FoyerScreen(vm, s) }
+    @Test fun plan() = run("plan", famille = true) { vm, _ -> app.moneypilot.ui.screens.PlanScreen(vm) }
+    @Test fun alertesFamille() = run("alertes-famille", famille = true) { vm, _ -> app.moneypilot.ui.screens.AlertsScreen(vm) }
+    /** Widget compact 4 × 1 : le titre le plus long (36 caractères) reste entier, le statut est au-dessus. */
+    @Test fun widgetCompact() = run("widget-compact") { _, _ ->
+        androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.ui.unit.Dp(12f))) {
+            listOf(Triple("18\u00A0€/j sûr · 420\u00A0€ jusqu'au 31 janv.", "à sec le 28/01 au rythme habituel", app.moneypilot.domain.Resume.Ton.ROUGE),
+                Triple("152\u00A0€/j sûr · 3\u202F500\u00A0€ jusqu'au 31/12", "tient au rythme habituel", app.moneypilot.domain.Resume.Ton.NORMAL),
+                Triple("montants masqués", "", app.moneypilot.domain.Resume.Ton.GRIS)).forEach { (titre, statut, ton) ->
+                androidx.compose.ui.viewinterop.AndroidView({ c ->
+                    android.view.LayoutInflater.from(c).inflate(app.moneypilot.R.layout.widget_compact, null).apply {
+                        findViewById<android.widget.TextView>(app.moneypilot.R.id.mc_main).text = titre
+                        findViewById<android.widget.TextView>(app.moneypilot.R.id.mc_status).apply { text = statut; setTextColor(app.moneypilot.widget.CompactWidget.color(ton)) }
+                    }
+                }, Modifier.size(androidx.compose.ui.unit.Dp(320f), androidx.compose.ui.unit.Dp(64f)))
+            }
+        }
+    }
     /** Boutique reliée à Étal : 8 mois de ventes fictives, commandes fournisseurs, stock. */
     @Test fun boutique() = run("boutique") { vm, _ ->
         androidx.compose.runtime.LaunchedEffect(Unit) { vm.etal.value = sampleEtal() }
@@ -124,6 +148,47 @@ class ScreensTest {
         }
         val commandes = (0..3).map { i -> app.moneypilot.domain.Echange.Commande(i.toLong(), today.minusMonths((7 - 2 * i).toLong()).withDayOfMonth(5).toString(), "Nihaojewelry", 60_00L + i * 15_00) }
         return app.moneypilot.domain.Echange.Activite(ventes = ventes, commandes = commandes, stock = app.moneypilot.domain.Echange.Stock(46, 119_60, 31))
+    }
+
+    private suspend fun seedFamille(db: AppDatabase) {
+        val today = LocalDate.now()
+        val perso = db.wallets().insert(WalletEntity(name = "Compte perso", type = WalletType.COURANT, initialBalanceCents = 4_000))
+        val commun = db.wallets().insert(WalletEntity(name = "Compte commun", type = WalletType.COURANT, initialBalanceCents = 12_000))
+        val livret = db.wallets().insert(WalletEntity(name = "Livret", type = WalletType.EPARGNE, initialBalanceCents = 4_000))
+        val c = HashMap<String, Long>()
+        listOf("Alimentation", "Logement", "Énergie", "Transport", "Télécom et abonnements", "Assurances", "Loisirs", "Santé", "Enfants et famille", "Animaux", app.moneypilot.domain.Echange.RESALE_CATEGORY)
+            .forEach { c[it] = db.categories().insert(CategoryEntity(name = it, kind = CategoryKind.EXPENSE)) }
+        listOf("Salaire", "Virements reçus").forEach { c[it] = db.categories().insert(CategoryEntity(name = it, kind = CategoryKind.INCOME)) }
+        val txs = ArrayList<TransactionEntity>()
+        fun add(d: LocalDate, cents: Long, cat: String, label: String, wallet: Long = commun) {
+            if (d.isAfter(today)) return
+            txs += TransactionEntity(walletId = wallet, amountCents = cents, kind = if (cents > 0) TxKind.INCOME else TxKind.EXPENSE, categoryId = c[cat], label = label, dateEpochDay = d.toEpochDay())
+        }
+        for (k in 7 downTo 0) {
+            val m = java.time.YearMonth.from(today).minusMonths(k.toLong())
+            val paie = m.atDay(4)
+            add(paie, 1_560_00, "Salaire", "VIR SALAIRE EMPLOYEUR EXEMPLE", perso)
+            if (!paie.plusDays(1).isAfter(today)) {
+                txs += TransactionEntity(walletId = perso, amountCents = -1_525_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
+                txs += TransactionEntity(walletId = commun, amountCents = 1_525_00, kind = TxKind.TRANSFER, categoryId = null, label = "Vers compte commun", dateEpochDay = paie.plusDays(1).toEpochDay(), transferGroupId = "c$k")
+            }
+            add(m.atDay(6), -512_00, "Logement", "PRLV SEPA LOYER EXEMPLE")
+            add(m.atDay(9), -74_90, "Énergie", "PRLV SEPA ELECTRICITE EXEMPLE")
+            add(m.atDay(24), -13_49, "Télécom et abonnements", "STREAMING EXEMPLE", perso)
+            add(m.atDay(26), -10_99, "Télécom et abonnements", "MUSIQUE EXEMPLE", perso)
+            add(m.atDay(28), -39_99, "Assurances", "PRLV SEPA ASSURANCE EXEMPLE")
+            add(m.atDay(12), 160_00 + k * 1_000L, "Virements reçus", "Virement de Camille Exemple")
+            // Gros plein de courses après la paie, puis de petits achats de plus en plus rares.
+            listOf(5 to 188_00L, 7 to 96_50L, 8 to 64_20L, 11 to 121_80L, 13 to 57_40L, 15 to 83_10L, 18 to 42_60L, 21 to 38_90L, 25 to 27_30L)
+                .forEach { (d, v) -> add(m.atDay(d), -(v + (m.monthValue * d * 13) % 900), "Alimentation", if (d % 2 == 0) "SUPERMARCHE EXEMPLE" else "HYPER EXEMPLE") }
+            for (d in 5..28 step 2) add(m.atDay(d), -(4_20L + (d * 37 + m.monthValue * 11) % 800), "Alimentation", "BOULANGERIE EXEMPLE")
+            listOf(6 to 68_00L, 17 to 61_00L).forEach { (d, v) -> add(m.atDay(d), -v, "Transport", "STATION EXEMPLE") }
+            add(m.atDay(10), -74_00, "Loisirs", "PARC EXEMPLE")
+            add(m.atDay(14), -52_00, "Santé", "PHARMACIE EXEMPLE")
+        }
+        add(today.minusDays(9), -36_40, app.moneypilot.domain.Echange.RESALE_CATEGORY, "GROSSISTE EXEMPLE", perso)
+        db.transactions().insertAll(txs)
+        check(livret > 0)
     }
 
     private suspend fun seed(db: AppDatabase, heavy: Boolean = false) {

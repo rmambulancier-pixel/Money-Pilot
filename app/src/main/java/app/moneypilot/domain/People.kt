@@ -34,14 +34,14 @@ object People {
     fun personIn(label: String, outgoing: Boolean): String? {
         val whole = " ${Text.fold(label)} "
         if (NOT_A_PERSON.any { whole.contains(" $it ") }) return null
-        // Le DERNIER marqueur : « GERALD DIRGALA Virement de Gerald DIRGALA Payment from Gerald Dirgala » → « Gerald Dirgala ».
+        // Le DERNIER marqueur : « GERARD FONTAINE Virement de Gerard FONTAINE Payment from Gerard Fontaine » → « Gerard Fontaine ».
         val low = " ${label.lowercase()}"
         val hit = (if (outgoing) TO else FROM).map { it to low.lastIndexOf(it) }.filter { it.second >= 0 }.maxByOrNull { it.second } ?: return null
         val name = low.substring(hit.second + hit.first.length).let { label.substring(label.length - it.length) }.replace(Regex("[^\\p{L} '\\-]"), " ").replace(Regex("\\s+"), " ").trim()
         val f = " ${Text.fold(name)} "
         if (name.length < 3 || NOT_A_PERSON.any { f.contains(" $it ") }) return null
         if (name.split(' ').size > 6) return null
-        // Civilités en tête (« M Quentin », « Mme Stephie ») : retirées.
+        // Civilités en tête (« M Julien », « Mme Camille ») : retirées.
         return name.replace(Regex("""^(?i)(m|mr|mme|mlle|monsieur|madame)\.?\s+"""), "").trim().takeIf { it.length >= 3 }
     }
 

@@ -3,7 +3,20 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.21.3**
+Version actuelle : **0.22.0**
+
+## Nouveautés de la v0.22.0 (budget du foyer)
+
+- Budget du foyer (Plus, Planifier ; touche la carte de l'accueil) : enveloppe de la semaine, ce qu'il reste jusqu'à la paie, enveloppes des semaines suivantes, et un verdict : ça tient, serré, ne tient pas, avec la date où l'argent s'arrête au rythme habituel. Le rythme est mesuré sur les 12 dernières semaines : semaine habituelle (médiane) et semaine économe (quart bas), hors prélèvements, épargne, voyages et boutique.
+- Quand ça ne tient pas : ce qui peut aider, chiffré (abonnements avant la paie, épargne disponible, petits achats, réassort de la boutique).
+- Habitudes des dernières paies, vie courante semaine par semaine, et ce que MoneyPilot ne voit pas (compte non relié, allocations absentes, dépenses des enfants ou des animaux jamais classées). La composition du foyer se saisit dans l'écran : des nombres seulement, gardés sur le téléphone et dans la sauvegarde chiffrée.
+- Une notification par période de paie quand l'argent ne tiendra pas, une seconde seulement si la situation s'aggrave ; point de la semaine le lundi, désactivable. Sur l'écran verrouillé : « Budget du foyer », rien d'autre. Les montants des titres des autres notifications y sont masqués.
+- Partage de la semaine avec l'autre adulte par le partage d'Android : un texte sans libellé ni solde de compte, jamais envoyé par l'app.
+- Un seul calcul pour l'accueil, le plan du mois, les widgets, Centre, les questions et l'IA du téléphone. Les prélèvements repérés sont déduits partout. Les virements seulement repérés dans l'historique ne sont plus comptés d'avance, seulement signalés. Ce qui restait avant la paie n'est gardé de côté que s'il dépasse une semaine de vie et n'est pas nécessaire pour tenir.
+- Plan du mois : la couleur suit le verdict (un montant positif mais intenable n'est plus en vert) ; l'épargne proposée ne dépasse plus ce qu'il resterait en vivant au rythme habituel.
+- Questions : « Est-ce que ça tient jusqu'à la paie ? », « Il reste combien cette semaine ? ».
+- Ligne pour Centre et Étal (toujours version 1, `docs/echange-etal.md`) : l'échéance est dans le titre, 36 caractères au plus ; le statut ne porte plus d'heure ; `donneesDu` donne la plus ancienne des dernières synchronisations bancaires réussies ; `details`, dix au plus, pour Centre seul. Le signal REFRESH n'est envoyé que si le titre, le ton ou la date des données change.
+- Widget compact : statut au-dessus, titre sur toute la largeur.
 
 ## Nouveautés de la v0.21.3
 

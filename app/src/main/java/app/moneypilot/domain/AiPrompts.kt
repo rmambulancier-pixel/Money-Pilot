@@ -18,6 +18,7 @@ object AiPrompts {
     /** Résumé chiffré compact des finances, base de toutes les questions. */
     fun context(
         wallets: List<WalletEntity>, cats: List<CategoryEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
+        rythme: Rythme.Situation? = null, foyer: Foyer = Foyer(),
     ): String {
         val name = cats.associate { it.id to it.name }
         val active = txs.filter { it.deletedAt == null && it.kind != TxKind.TRANSFER }
@@ -25,6 +26,8 @@ object AiPrompts {
         val sb = StringBuilder()
         sb.append("Date du jour : $today\n")
         sb.append("Comptes : ").append(wallets.filter { !it.archived }.joinToString("; ") { "${it.name} (${it.type.name.lowercase()}) ${m(bal[it.id] ?: 0)}" }).append('\n')
+        if (foyer.renseigne) sb.append("Foyer : ${foyer.texte()}\n")
+        rythme?.let { s -> Rythme.phrase(s)?.let { sb.append("Budget jusqu'à ${Rythme.jusque(s)} : reste ${m(s.resteCents)} pour ${s.jours} jours. $it ${Rythme.phraseSemaine(s)}\n") } }
         val cur = YearMonth.from(today)
         (0..3).map { cur.minusMonths(it.toLong()) }.forEach { mo ->
             val l = active.filter { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == mo }

@@ -5,6 +5,7 @@ import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.data.db.WalletEntity
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /**
  * Montant sûr à dépenser, le même partout (accueil, widget, « Par jour ? »).
@@ -13,7 +14,11 @@ import java.time.temporal.ChronoUnit
  * - budget : revenus de la période − dépenses − échéances restantes (vivre de ses revenus du mois) ;
  * - trésorerie : argent sur les comptes courants − échéances à payer d'ici la paie − paiements pas encore passés
  *   (ne pas finir à découvert, même si le budget dit le contraire).
- * Quand les revenus de la période sont épuisés mais que les comptes gardent de quoi tenir, l'argent vient de la réserve.
+ * Quand les revenus de la période sont épuisés mais que les comptes gardent de quoi tenir, l'argent vient de la réserve :
+ * dès que le besoin du foyer est connu, elle est entamée à hauteur de ce besoin, pas au-delà.
+ *
+ * L'application passe par [Tableau], qui fournit le calendrier complet des prélèvements (saisis et repérés) : l'accueil,
+ * le plan du mois, les widgets et les questions donnent ainsi le même chiffre.
  */
 object SafeToSpend {
 
@@ -42,6 +47,9 @@ object SafeToSpend {
         val expected: Pair<LocalDate, Long>? = null,
     )
 
+    /** Dernier jour dont les prélèvements sont déduits : la veille de la paie ; paie en retard, on la suppose là sous 3 jours. */
+    fun horizon(next: PayCycle.NextPay?, period: DateRange, today: LocalDate): LocalDate = if (next?.late == true) today.plusDays(3) else period.end
+
     fun compute(
         wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>,
         period: DateRange, today: LocalDate, cfg: PayCycle.Config,
@@ -50,21 +58,40 @@ object SafeToSpend {
         /** Opérations en attente chez la banque (négatives), déjà retirées du solde affiché par la banque. */
         pendingCents: Long = 0,
         cats: List<app.moneypilot.data.db.CategoryEntity> = emptyList(),
+        /** Prélèvements saisis et repérés, revenus saisis (Echeancier.comptees) ; null : échéances saisies seulement. */
+        echeances: List<Echeancier.Ligne>? = null,
+        /** Épargne prévue par le plan du mois et pas encore versée : elle n'est plus à dépenser. */
+        epargnePrevueCents: Long = 0,
+        /**
+         * Besoin habituel du foyer (Rythme). Ce qui restait avant la paie n'est gardé de côté que s'il dépasse une semaine
+         * de vie (sinon ce n'est qu'un reliquat) et n'est pas nécessaire pour tenir jusqu'à la paie suivante.
+         */
+        besoin: Rythme.Besoin? = null,
     ): Result {
         val next = PayCycle.nextPay(cfg, today)
         val late = next?.late == true
-        // Avance sur salaire habituelle pas encore reçue : elle fait partie des revenus de la période.
-        val expected = Salary.expectedExtra(cfg.extra, cfg.employerKeys, period, txs, cats, today)
+        // Avance sur salaire habituelle pas encore reçue : elle fait partie des revenus de la période. Déjà saisie en
+        // échéance (montant voisin, à 10 jours près), elle ne compte qu'une fois.
+        val expected = Salary.expectedExtra(cfg.extra, cfg.employerKeys, period, txs, cats, today)?.takeIf { (d, c) ->
+            echeances.orEmpty().none { !it.sortie && abs(ChronoUnit.DAYS.between(it.date, d)) <= 10 && abs(-it.amountCents - c) * 4 <= c }
+        }
         val daysLeft = (ChronoUnit.DAYS.between(today, period.end) + 1).toInt().coerceAtLeast(1)
-        // Fin de l'horizon : la veille de la paie ; paie en retard, on suppose qu'elle arrive sous 3 jours.
-        val horizon = if (late) today.plusDays(3) else period.end
-        val bills = FinanceEngine.upcoming(rules, txs, today, limit = 100, hideMissed = true)
-            .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(horizon) }
-            .sumOf { it.rule.amountCents }
-        val budget = FinanceEngine.forecast(txs, rules, period, today).projectedCents + liveCents + pendingCents + (expected?.second ?: 0L)
-        val cash = FinanceEngine.availableBalance(wallets, txs) + liveCents - bills +
+        val horizon = horizon(next, period, today)
+        val bills = echeances?.filter { it.sortie && !it.date.isAfter(horizon) }?.sumOf { it.amountCents }
+            ?: FinanceEngine.upcoming(rules, txs, today, limit = 100, hideMissed = true)
+                .filter { it.rule.kind == TxKind.EXPENSE && !it.date.isBefore(today) && !it.date.isAfter(horizon) }
+                .sumOf { it.rule.amountCents }
+        val rentrees = echeances.orEmpty().filter { !it.sortie && !it.date.isAfter(horizon) }.sumOf { -it.amountCents }
+        val f = FinanceEngine.forecast(txs, rules, period, today)
+        val projected = if (echeances == null) f.projectedCents else f.summary.netCents + rentrees - bills
+        val budget = projected + liveCents + pendingCents + (expected?.second ?: 0L) - epargnePrevueCents
+        val cash = FinanceEngine.availableBalance(wallets, txs) + liveCents + rentrees - bills - epargnePrevueCents +
             (expected?.takeIf { !it.first.isAfter(horizon) }?.second ?: 0L)
-        val total = minOf(budget, cash)
+        val total = when {
+            besoin == null -> minOf(budget, cash)
+            cash - budget in 0..besoin.semaineCents -> cash
+            else -> minOf(cash, maxOf(budget, besoin.jourCents * (if (late) 3 else daysLeft)))
+        }
         val mode = when {
             total > 0 && (late || daysLeft <= 3) -> Mode.UNTIL_PAY
             total > 0 -> Mode.PER_DAY

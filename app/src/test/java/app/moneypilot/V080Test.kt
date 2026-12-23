@@ -15,7 +15,7 @@ class V080Test {
     @Test fun mouvements_de_placements() {
         listOf("To Robo portfolio", "From Robo portfolio", "To investment account", "Exchanged to XAU", "Exchanged to EUR", "To margin trading account")
             .forEach { assertTrue(it, InvestMoves.matches(it)) }
-        listOf("To Compte d'épargne", "Gérald Dirgala To Gérald Dirgala", "Intérêts Robo", "Carrefour").forEach { assertFalse(it, InvestMoves.matches(it)) }
+        listOf("To Compte d'épargne", "Gérard Fontaine To Gérard Fontaine", "Intérêts Robo", "Carrefour").forEach { assertFalse(it, InvestMoves.matches(it)) }
         // L'épargne et les placements ne se marchent pas dessus.
         assertFalse(SavingsMoves.matches("To Robo portfolio"))
     }

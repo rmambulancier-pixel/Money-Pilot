@@ -106,13 +106,13 @@ class EnableBankingTest {
     }
 
     @Test fun validations_a_zero_euro_ignorees() {
-        val body = """{"transactions":[{"entry_reference":"Z","transaction_amount":{"amount":"0.00","currency":"EUR"},"credit_debit_indicator":"CRDT","status":"BOOK","booking_date":"2026-11-01","debtor":{"name":"MICKAEL LOUIS ROTH"},"remittance_information":["Alma"]}]}"""
+        val body = """{"transactions":[{"entry_reference":"Z","transaction_amount":{"amount":"0.00","currency":"EUR"},"credit_debit_indicator":"CRDT","status":"BOOK","booking_date":"2026-11-01","debtor":{"name":"ADRIEN PAUL MOREL"},"remittance_information":["Alma"]}]}"""
         assertTrue(EnableBankingClient.parseTransactions(body, "u").first.isEmpty())
     }
 
     @Test fun operations_en_attente_lues_a_part() {
         val body = """{"transactions":[
-            {"entry_reference":"P1","transaction_amount":{"amount":"50.29","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"PDNG","booking_date":"2026-11-15","creditor":{"name":"Petrolec Sud"}},
+            {"entry_reference":"P1","transaction_amount":{"amount":"50.29","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"PDNG","booking_date":"2026-11-15","creditor":{"name":"Station Sud"}},
             {"entry_reference":"B1","transaction_amount":{"amount":"1.00","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-14"}]}"""
         assertEquals(listOf("eb:B1"), EnableBankingClient.parseTransactions(body, "u").first.map { it.externalId })
         val p = EnableBankingClient.parseTransactions(body, "u", pending = true).first

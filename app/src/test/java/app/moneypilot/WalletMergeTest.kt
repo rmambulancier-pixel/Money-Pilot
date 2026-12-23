@@ -20,7 +20,7 @@ class WalletMergeTest {
         t(15, 5, -999, "Nouvelle", 2, "eb:B5"),
     )
     private val wallets = listOf(
-        WalletEntity(3, "Mickael Roth", WalletType.COURANT, 0), WalletEntity(5, "Mickael Roth", WalletType.COURANT, 0),
+        WalletEntity(3, "Adrien Morel", WalletType.COURANT, 0), WalletEntity(5, "Adrien Morel", WalletType.COURANT, 0),
         WalletEntity(7, "Autre", WalletType.COURANT, 0),
     )
 
@@ -45,8 +45,8 @@ class WalletMergeTest {
     }
 
     @Test fun noms_lisibles() {
-        assertEquals("Revolut Joint", WalletMerge.friendlyName("Revolut", "MICKAEL LOUIS ROTH & STEPHIE MARIE-ANTOI"))
-        assertEquals("Revolut Personnel", WalletMerge.friendlyName("Revolut", "Mickael Roth"))
+        assertEquals("Revolut Joint", WalletMerge.friendlyName("Revolut", "ADRIEN PAUL MOREL & CAMILLE ROSE-MARGU"))
+        assertEquals("Revolut Personnel", WalletMerge.friendlyName("Revolut", "Adrien Morel"))
         assertEquals("Compte de dépôt", WalletMerge.friendlyName("BNP", "Compte de dépôt"))
     }
 }

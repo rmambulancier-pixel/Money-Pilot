@@ -2,34 +2,37 @@ package app.moneypilot.widget
 
 import app.moneypilot.MoneyPilotApp
 import app.moneypilot.data.Repository
-import app.moneypilot.domain.FinanceEngine
 import app.moneypilot.domain.LiveOps
-import app.moneypilot.domain.PayCycle
+import app.moneypilot.domain.PlanDuMois
 import app.moneypilot.domain.Resume
 import app.moneypilot.domain.SafeToSpend
+import app.moneypilot.domain.Tableau
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneId
 
 /**
- * Montant sûr de maintenant, calculé comme l'accueil : partagé par le grand widget, le widget compact
- * et la ligne publiée pour Étal, pour qu'ils affichent tous le même chiffre.
+ * Montant sûr de maintenant, calculé comme l'accueil (Tableau) : partagé par le grand widget, le widget compact, la ligne
+ * publiée pour Étal et Centre, et les notifications, pour qu'ils affichent tous le même chiffre.
  */
 object SafeNow {
-    class Now(val snapshot: Repository.Snapshot, val safe: SafeToSpend.Result, val availableCents: Long)
+    class Now(val snapshot: Repository.Snapshot, val tableau: Tableau.Resultat) {
+        val safe: SafeToSpend.Result get() = tableau.safe
+        val availableCents: Long get() = tableau.disponibleCents
+    }
 
     suspend fun compute(app: MoneyPilotApp, repo: Repository, today: LocalDate = LocalDate.now()): Now {
         val s = repo.snapshot()
         val bankPending = app.bankPending.values.flatten()
         val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
         val cfg = app.settings.cycleConfig(s.transactions, s.categories)
-        val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
-        val safe = SafeToSpend.compute(s.wallets, s.transactions, s.rules, period, today, cfg,
-            live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, s.categories)
-        return Now(s, safe, FinanceEngine.availableBalance(s.wallets, s.transactions))
+        val epargne = Tableau.epargneRestante(PlanDuMois.decode(app.settings.planDuMois), s.wallets, s.transactions, today)
+        return Now(s, Tableau.calculer(s.wallets, s.transactions, s.rules, s.categories, cfg, today,
+            live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, app.settings.echeancierExclus, epargne))
     }
 
     /**
-     * Ligne résumé (centre de commandement d'Étal, widget compact). Jamais de chiffre inventé :
+     * Ligne résumé (Centre, Étal, widget compact). Jamais de chiffre inventé :
      * base fermée, aucun compte ou montants masqués donnent une ligne grise sans montant.
      */
     suspend fun ligne(app: MoneyPilotApp): Resume.Ligne {
@@ -38,8 +41,11 @@ object SafeNow {
         return runCatching {
             val today = LocalDate.now()
             val now = compute(app, repo, today)
-            if (now.snapshot.wallets.isEmpty()) Resume.indisponible(Resume.Etat.AUCUN_COMPTE)
-            else Resume.ligne(now.safe, today, LocalTime.now())
+            val s = now.snapshot
+            val zone = ZoneId.systemDefault()
+            if (s.wallets.isEmpty()) Resume.indisponible(Resume.Etat.AUCUN_COMPTE)
+            else Resume.ligne(now.safe, today, now.tableau.situation).copy(donneesDu = Resume.donneesDu(s.wallets, s.links, zone),
+                details = Resume.details(now.tableau, s.wallets, s.links, Instant.now(), zone))
         }.getOrElse { Resume.indisponible(Resume.Etat.INDISPONIBLE) }
     }
 }

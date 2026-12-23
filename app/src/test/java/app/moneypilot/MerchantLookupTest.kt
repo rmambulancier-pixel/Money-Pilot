@@ -15,15 +15,15 @@ class MerchantLookupTest {
             sent = url; assertNull(body); assertFalse(headers.containsKey("Authorization"))
             200 to """[{"category":"boundary","type":"administrative","name":"x"},{"category":"amenity","type":"restaurant","name":"Deliziosi"}]"""
         }
-        val r = MerchantLookup(http).lookup("DELIZIOSI", "Mont-de-Marsan")
+        val r = MerchantLookup(http).lookup("DELIZIOSI", "Bourg-en-Bresse")
         assertEquals("Restaurants et sorties", r?.category)
-        assertEquals("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=fr&q=deliziosi+Mont-de-Marsan", sent)
+        assertEquals("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=fr&q=deliziosi+Bourg-en-Bresse", sent)
     }
 
     @Test fun personnes_et_virements_jamais_recherches() {
-        assertFalse(MerchantLookup.eligible("Noah Ferrete Ponthieux From Noah F", "NOAH FERRETE"))
-        assertFalse(MerchantLookup.eligible("To Sergine Weidmann", "SERGINE WEIDMANN"))
-        assertFalse(MerchantLookup.eligible("Google Pay Top-Up by *0744", "GOOGLE PAY"))
+        assertFalse(MerchantLookup.eligible("Hugo Dubreuil Lambert From Hugo F", "HUGO DUBREUIL"))
+        assertFalse(MerchantLookup.eligible("To Nadine Keller", "NADINE KELLER"))
+        assertFalse(MerchantLookup.eligible("Google Pay Top-Up by *2222", "GOOGLE PAY"))
         assertTrue(MerchantLookup.eligible("Moun Prestige", "MOUN PRESTIGE"))
     }
 

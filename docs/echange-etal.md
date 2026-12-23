@@ -161,15 +161,36 @@ MoneyPilot :
 
 ## Ligne résumé (Étal et Centre)
 
-`content://app.moneypilot.resume/ligne` : un curseur d'une ligne, colonne `json`, contrat version 1
-(`principal`, `statut`, `ton`, `genere`). Lecteurs autorisés, paquet et certificat SHA-256 vérifiés :
+`content://app.moneypilot.resume/ligne` : un curseur d'une ligne, colonne `json`, contrat version 1. Exemple
+(valeurs inventées) :
+
+```json
+{ "version": 1, "genere": "2026-12-09T14:05:00+01:00",
+  "principal": "18 €/j sûr · 420 € jusqu'au 31 déc.", "statut": "tient au rythme habituel", "ton": "normal",
+  "donneesDu": "2026-12-09T12:30:00+01:00",
+  "details": [ {"libelle": "Échéance", "valeur": "31 décembre", "ton": "normal"} ] }
+```
+
+- `principal` : 36 caractères au plus. L'échéance est le dernier jour compté : la veille de la paie attendue (la fin du
+  mois si les mois sont réglés sur le calendrier). Montants arrondis à l'euro inférieur.
+- `statut` : si le reste tient au rythme habituel du foyer. Jamais d'heure ni de durée.
+- `ton` : `normal`, `orange` (juste, ou paie en retard), `rouge` (ne tient pas), `gris` (aucun chiffre).
+- `genere` : heure de la réponse.
+- `donneesDu` (facultatif) : dernière synchronisation bancaire réussie, la plus ancienne s'il y a plusieurs comptes. Omis
+  si aucun compte n'est relié ou si l'un d'eux n'a encore jamais été lu.
+- `details` (facultatif, Centre seulement, dix au plus) : échéance, total des prélèvements déduits et date du prochain,
+  date du salaire attendu, marge de sécurité, date à sec au rythme habituel, synchronisation de chaque compte. Jamais de
+  nom de compte, de banque ou de marchand, jamais de solde : ces détails se lisent sans le verrouillage de MoneyPilot.
+  Une information inconnue est omise.
+
+Lecteurs autorisés, paquet et certificat SHA-256 vérifiés :
 
 - Étal, `fr.vintedassistant.mobile`, `2D2CCBDE97AEA0B61FBAB26C09CAFAA6878E9581A0FD1F90FA58382C625517D2`,
   si l'échange avec Étal est actif ;
 - Centre, `fr.centre.app`, `C67076FD165E1AE765CA0247A96CB2677C80CC564584C7105E153B48F1CADF49`, si le lien avec
   Centre est actif (par défaut).
 
-Quand la ligne change (texte principal, ton, statut sans l'heure de calcul), MoneyPilot envoie
+Quand le titre, le ton ou la date des données change (et seulement alors), MoneyPilot envoie
 `sendBroadcast(Intent("fr.centre.app.action.REFRESH").setPackage("fr.centre.app"))`, sans aucune donnée, si Centre est
 installé avec le bon certificat. La vérification a lieu à chaque redessin des widgets : synchro bancaire, paiement en
 direct, sortie de l'app, changement de réglage, vérification toutes les 8 heures. Une base pas encore ouverte (après

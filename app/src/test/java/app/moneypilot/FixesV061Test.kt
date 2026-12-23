@@ -26,9 +26,9 @@ class FixesV061Test {
         assertNull(LiveOps.parse("Revolut", "Solde inférieur à +30,00 €"))
         assertNull(LiveOps.parse("Solde bas", "Votre solde est inférieur à 30,00 €"))
         assertNull(LiveOps.parse("Arrondis", "Mettez de côté à chaque dépense de 1 €"))
-        val p = LiveOps.parse("Compte joint", "Paiement de 150,00 € chez Petrolec Sud")!!
-        assertEquals(-15000L, p.amountCents); assertEquals("Petrolec Sud", p.label); assertTrue(LiveOps.isJointHint(p.account))
-        assertEquals("compte joint" to "Petrolec Sud", LiveOps.splitAccount("Compte joint · Petrolec Sud"))
+        val p = LiveOps.parse("Compte joint", "Paiement de 150,00 € chez Station Sud")!!
+        assertEquals(-15000L, p.amountCents); assertEquals("Station Sud", p.label); assertTrue(LiveOps.isJointHint(p.account))
+        assertEquals("compte joint" to "Station Sud", LiveOps.splitAccount("Compte joint · Station Sud"))
         assertEquals(null to "YouPrice", LiveOps.splitAccount("YouPrice"))
     }
 
@@ -36,21 +36,21 @@ class FixesV061Test {
         val zone = ZoneOffset.UTC
         fun at(d: LocalDate) = d.atTime(20, 0).toInstant(zone).toEpochMilli()
         val live = listOf(
-            LiveOpEntity(1, at(LocalDate.of(2026, 11, 21)), -15000, "Compte joint · Petrolec Sud", "", true),
+            LiveOpEntity(1, at(LocalDate.of(2026, 11, 21)), -15000, "Compte joint · Station Sud", "", true),
             LiveOpEntity(2, at(LocalDate.of(2026, 11, 25)), -699, "Compte joint · YouPrice", "", true),
             LiveOpEntity(3, at(LocalDate.of(2026, 11, 25)), -1999, "Fnac", "", true),
         )
         val txs = listOf(
-            TransactionEntity(10, 2, -9015, TxKind.EXPENSE, null, "Petrolec Sud", "", LocalDate.of(2026, 11, 21).toEpochDay()),
+            TransactionEntity(10, 2, -9015, TxKind.EXPENSE, null, "Station Sud", "", LocalDate.of(2026, 11, 21).toEpochDay()),
             TransactionEntity(11, 2, -699, TxKind.EXPENSE, null, "You Price", "", LocalDate.of(2026, 11, 23).toEpochDay()),
         )
         assertEquals(listOf(3L), LiveOps.uncovered(live, txs, emptyList<ImportedLine>(), today, zone).map { it.id })
     }
 
     @Test fun regle_apprise_respecte_le_sens() {
-        val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L), listOf("STEPHIE PONTHIEUX" to 21L), expenseCategoryIds = setOf(20L))
-        assertEquals(21L, c.guess("Stephie Ponthieux From Stephie P", expense = false))
-        assertEquals(20L, c.guess("Stephie Ponthieux To STEPHIE MARIE", expense = true))
+        val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L), listOf("CAMILLE LAMBERT" to 21L), expenseCategoryIds = setOf(20L))
+        assertEquals(21L, c.guess("Camille Lambert From Camille P", expense = false))
+        assertEquals(20L, c.guess("Camille Lambert To CAMILLE ROSE", expense = true))
     }
 
     @Test fun mots_cles_corriges() {
@@ -65,7 +65,7 @@ class FixesV061Test {
         assertEquals("Restaurants et sorties", g("Mcdonald S 2083364 Mcdonald's"))
         assertEquals("Épargne et investissements", g("To investment account"))
         // « REMBOURSEMENT » contient « BOURSE » : ce n'est pas un placement.
-        assertEquals("Virements envoyés", g("Gérald Dirgala Remboursement 1/5 To Gérald Dirgala"))
+        assertEquals("Virements envoyés", g("Gérard Fontaine Remboursement 1/5 To Gérard Fontaine"))
     }
 
     @Test fun echeances_libelle_proche_et_non_retrouvees() {

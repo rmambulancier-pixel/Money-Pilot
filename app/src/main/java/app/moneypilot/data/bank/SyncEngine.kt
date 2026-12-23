@@ -6,7 +6,9 @@ import app.moneypilot.domain.SavingsPilot
 import app.moneypilot.domain.Projection
 import app.moneypilot.domain.PlanDuMois
 import app.moneypilot.domain.PayCycle
+import app.moneypilot.domain.Rythme
 import app.moneypilot.widget.BalanceWidget
+import app.moneypilot.widget.SafeNow
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -94,6 +96,7 @@ object Notifier {
     private const val OPS = "operations"
     private const val RECAP = "recap"
     private const val MARGIN = "marge"
+    private const val HOME = "foyer"
     private const val GROUP = "moneypilot"
     private const val BRAND = 0xFF2F6BFF.toInt()
 
@@ -106,15 +109,17 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(OPS, "Nouvelles opérations", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(RECAP, "Bilans", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(MARGIN, "Bénéfice net de la boutique (orange et rouge)", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(HOME, "Budget du foyer (point de la semaine, argent qui ne tient pas)", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun open(ctx: Context, action: String?, code: Int) = PendingIntent.getActivity(ctx, code,
         Intent(ctx, MainActivity::class.java).setAction(action ?: Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    /** Sur l'écran verrouillé : seulement le titre, sans montant. */
+    /** Sur l'écran verrouillé : seulement le titre, montants masqués. */
     private fun publicVersion(ctx: Context, channel: String, title: String) = Notification.Builder(ctx, channel)
-        .setSmallIcon(R.drawable.ic_notification).setColor(BRAND).setContentTitle(title).setContentText("Déverrouille pour voir le détail").build()
+        .setSmallIcon(R.drawable.ic_notification).setColor(BRAND).setContentTitle(app.moneypilot.domain.Money.masquer(title))
+        .setContentText("Déverrouille pour voir le détail").build()
 
     private fun builder(ctx: Context, channel: String, title: String, text: String, lines: List<String>, summary: String?, action: String?, code: Int) =
         Notification.Builder(ctx, channel)
@@ -171,6 +176,18 @@ object Notifier {
         return true
     }
 
+    /**
+     * Budget du foyer : argent qui ne tient pas jusqu'à la paie (id 7) ou point de la semaine (id 8). L'écran verrouillé
+     * ne dit que « Budget du foyer ».
+     */
+    fun notifyFoyer(ctx: Context, id: Int, title: String, text: String): Boolean {
+        if (!allowed(ctx)) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java); channels(nm)
+        nm.notify(id, builder(ctx, HOME, title, text, emptyList(), null, MainActivity.ACTION_FOYER, 50 + id)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setPublicVersion(publicVersion(ctx, HOME, "Budget du foyer")).build())
+        return true
+    }
+
     /** Nouvelles opérations reçues de la banque : libellé et montant de chacune. */
     fun notifyNewOps(ctx: Context, ops: List<app.moneypilot.data.db.TransactionEntity>) {
         if (ops.isEmpty() || !allowed(ctx)) return
@@ -216,7 +233,9 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             }
             val s = repo.snapshot()
             val paie = MesHeuresClient.read(app)
-            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie, app.settings.echeancierExclus)
+            val rythme = runCatching { SafeNow.compute(app, repo).tableau.situation }.getOrNull()
+            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie, app.settings.echeancierExclus, rythme)
+            rythme?.let { notifierFoyer(app, alerts, it) }
             // Paie reçue et pas encore de plan pour elle : une notification, une fois par paie.
             runCatching {
                 val today0 = LocalDate.now()
@@ -233,7 +252,8 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val previous = app.settings.lastAlertSignature.let { sig ->
                 if (sig.startsWith(LocalDate.now().toString() + "|")) sig.substringAfter('|').split('\u0001').toSet() else emptySet()
             }
-            val keys = Notifier.notifyAlerts(app, alerts, previous)
+            // Le rythme du foyer a sa propre notification, une par période et par niveau : pas de rappel chaque jour.
+            val keys = Notifier.notifyAlerts(app, alerts.filter { it.kind != Alerts.Kind.RHYTHM }, previous)
             app.settings.lastAlertSignature = LocalDate.now().toString() + "|" + keys.joinToString("\u0001")
             // Bilan du mois écoulé, une fois, dans les premiers jours du mois.
             val today = LocalDate.now()
@@ -251,5 +271,14 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Result.success()
         }
     }
-}
 
+    /** Budget du foyer : argent qui ne tiendra pas jusqu'à la paie, et point de la semaine. Règles d'envoi : Alerts. */
+    private fun notifierFoyer(app: MoneyPilotApp, alerts: List<Alerts.Alert>, s: Rythme.Situation) {
+        val alerte = alerts.firstOrNull { it.kind == Alerts.Kind.RHYTHM }
+        val marque = Alerts.rythmeANotifier(s, app.settings.rythmeNotifie)
+        if (alerte != null && marque != null && Notifier.notifyFoyer(app, 7, alerte.title, alerte.detail)) app.settings.rythmeNotifie = marque
+        val semaine = if (app.settings.pointSemaine) Alerts.semaineANotifier(s, app.settings.semaineNotifiee) else null
+        if (semaine != null && Notifier.notifyFoyer(app, 8, "Budget de la semaine", listOfNotNull(Rythme.phraseSemaine(s), Rythme.phrase(s)).joinToString(" ")))
+            app.settings.semaineNotifiee = semaine
+    }
+}

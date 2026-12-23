@@ -1,6 +1,7 @@
 package app.moneypilot.ui.screens
 
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,6 +109,7 @@ fun MoreScreen(vm: MainViewModel) {
             MoreEntry("IA du téléphone", "Gemini Nano, sur l'appareil", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) },
         )) }
         item { MoreGroup("Planifier", listOf(
+            MoreEntry("Budget du foyer", "La semaine, jusqu'à la paie, les habitudes", Icons.Rounded.FamilyRestroom) { vm.push(Route.Foyer) },
             MoreEntry("Plan du mois", "Vie courante jusqu'à la paie, salaire attendu (MesHeures)", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Plan) },
             MoreEntry("Mois et paie", "Caler les mois sur ton salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Cycle) },
             MoreEntry("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) },
@@ -696,8 +698,8 @@ fun SecurityScreen(
             if (etalHere || etal) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Échange avec Étal")
-                    Text("Étal lit les virements de Vinted, eBay et Leboncoin, tes achats pour la revente et, pour son centre de commandement, " +
-                        "ton montant sûr par jour et ton disponible, rien d'autre ; " +
+                    Text("Étal lit les virements de Vinted, eBay et Leboncoin, tes achats pour la revente et " +
+                        "ton montant sûr par jour avec ton disponible, rien d'autre ; " +
                         "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })
@@ -713,7 +715,8 @@ fun SecurityScreen(
             if (centreHere || !centre) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Lien avec Centre")
-                    Text("Centre lit ton montant sûr par jour et ton disponible, arrondis à l'euro, rien d'autre. Sur le téléphone seulement.",
+                    Text("Centre lit ton montant sûr par jour, ton disponible et leur échéance, la date des données et quelques repères : total des prélèvements " +
+                        "déduits, prochaine paie, synchro des comptes. Aucun nom, aucun solde. Sur le téléphone seulement.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(centre, { centre = it; settings.lienCentre = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })

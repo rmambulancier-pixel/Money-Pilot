@@ -42,7 +42,7 @@ class SmartFeaturesTest {
     @Test fun cle_marchand() {
         assertEquals("CARREFOUR MARKET", Text.merchantKey("CB CARREFOUR MARKET 12/11 CARTE 4974XXXX1234"))
         assertEquals("FREE MOBILE", Text.merchantKey("PRLV SEPA FREE MOBILE ECH/151126"))
-        assertEquals("BOULANGERIE ANGE", Text.merchantKey("Paiement par carte Boulangerie Ange Mont-de-Marsan"))
+        assertEquals("BOULANGERIE ANGE", Text.merchantKey("Paiement par carte Boulangerie Ange Bourg-en-Bresse"))
     }
 
     @Test fun categorisation_par_mots_cles() {
@@ -150,9 +150,9 @@ class SmartFeaturesTest {
 
     @Test fun budget_reste_a_vivre_par_jour() {
         assertTrue(engine.answer("Il me reste combien en budget alimentation ?").text.contains("74,50"))
-        // réel : 2100 − 810,50 = 1289,50 ; prévu : − Netflix 13,99 = 1275,51
+        // Revenus du mois 2100 − 810,50 − Netflix 13,99 = 1275,51 ; le reste des comptes (870 €) est une réserve, gardée.
         val r = engine.answer("Quel est mon reste à vivre ?").text
-        assertTrue(r, r.contains("1 289,50") && r.contains("1 275,51"))
+        assertTrue(r, r.contains("1 275,51") && r.contains("13,99") && r.contains("870,00"))
         // 17 jours restants (14 → 30 inclus) : 127551 / 17 = 7503
         assertTrue(engine.answer("Combien je peux dépenser par jour ?").text.contains("75,03"))
     }
@@ -227,9 +227,9 @@ class SmartFeaturesTest {
 
     @Test fun categorisation_revolut() {
         val c = Categorizer(mapOf("Virements envoyés" to 20L, "Virements reçus" to 21L, "Frais bancaires" to 22L, "Alimentation" to 1L), emptyList())
-        assertEquals(20L, c.guess("To Sergine Weidmann", expense = true))
-        assertEquals(20L, c.guess("Virement à : ENOLA PONTHIEUX", expense = true))
-        assertEquals(21L, c.guess("Paiement envoyé par GERALD DIRGALA", expense = false))
+        assertEquals(20L, c.guess("To Nadine Keller", expense = true))
+        assertEquals(20L, c.guess("Virement à : ELISE LAMBERT", expense = true))
+        assertEquals(21L, c.guess("Paiement envoyé par GERARD FONTAINE", expense = false))
         assertEquals(22L, c.guess("Frais d'abonnement Metal", expense = true))
         assertEquals(1L, c.guess("E.Leclerc", expense = true))
     }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
  * content://app.moneypilot.resume/ligne ; aucune donnée ne passe par la diffusion.
  *
  * Appelé à chaque événement qui redessine les widgets (synchro, paiement en direct, sortie de l'app, réglages,
- * vérification toutes les 8 heures). L'heure de calcul ne compte pas comme un changement.
+ * vérification toutes les 8 heures). Seuls le titre, le ton et la date des données comptent comme un changement.
  */
 object CentreNotifier {
     private val lock = Mutex()
@@ -23,8 +23,7 @@ object CentreNotifier {
     suspend fun ligne(app: MoneyPilotApp): Resume.Ligne =
         if (!app.settings.lienCentre) Resume.indisponible(Resume.Etat.DESACTIVE_CENTRE) else SafeNow.ligne(app)
 
-    /** Vrai s'il faut prévenir : la clé diffère de la dernière signalée. */
-    /** Base fermée (redémarrage) : pas une information nouvelle, on attend le prochain calcul. */
+    /** Vrai s'il faut prévenir : la clé diffère de la dernière signalée. Base fermée (redémarrage) : rien de nouveau, on attend. */
     fun changed(last: String, l: Resume.Ligne) =
         l != Resume.indisponible(Resume.Etat.INDISPONIBLE) && Resume.cle(l) != last
 

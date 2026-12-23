@@ -68,8 +68,8 @@ object TransferDetector {
 
     /**
      * Réparation : un virement interne dont la moitié reçue nomme quelqu'un d'autre que l'émetteur
-     * (« Stephie … From Stephie P » apparié à « Mickael … To … ») alors qu'un revenu du même jour, même montant,
-     * même compte, nomme bien l'émetteur (« Mickael Roth From Mickael R ») : les deux ont été inversés.
+     * (« Camille … From Camille P » apparié à « Adrien … To … ») alors qu'un revenu du même jour, même montant,
+     * même compte, nomme bien l'émetteur (« Adrien Morel From Adrien R ») : les deux ont été inversés.
      * Renvoie (moitié reçue à rendre en revenu, revenu à mettre dans le virement).
      */
     fun swapRepairs(txs: List<TransactionEntity>): List<kotlin.Pair<Long, Long>> {
