@@ -290,6 +290,9 @@ fun ScheduleScreen(vm: MainViewModel) {
     val occ = remember(rules, txs, period) { FinanceEngine.occurrences(rules, txs, period) }
     val forecast = remember(txs, rules, period) { FinanceEngine.forecast(txs, rules, period, java.time.LocalDate.now()) }
     val cats by vm.categories.collectAsStateWithLifecycle()
+    val today = remember { java.time.LocalDate.now() }
+    val calendrier = remember(rules, txs, wallets) { app.moneypilot.domain.Echeancier.calendrier(wallets, txs, rules, today) }
+    val manques = remember(rules, txs, wallets) { app.moneypilot.domain.Echeancier.manques(wallets, txs, rules, today) }
     val suspicious = remember(rules, txs, cats) { app.moneypilot.domain.Insights.suspiciousRules(rules, txs, cats, java.time.LocalDate.now()) }
 
     Scaffold(
@@ -305,6 +308,35 @@ fun ScheduleScreen(vm: MainViewModel) {
                     app.moneypilot.ui.components.StatCard("Reste à payer", Money.format(forecast.pendingExpenseCents), Modifier.weight(1f), color = expenseColor())
                     app.moneypilot.ui.components.StatCard("Reste à recevoir", Money.format(forecast.pendingIncomeCents), Modifier.weight(1f), color = incomeColor())
                 }
+            }
+            item { SectionTitle("31 prochains jours") }
+            if (calendrier.isEmpty()) item {
+                Text("Rien d'attendu sur les comptes courants.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(calendrier, key = { "c${it.key}-${it.walletId}-${it.date}" }) { l ->
+                val manque = manques.firstOrNull { it.ligne == l }
+                val wallet = wallets.firstOrNull { it.id == l.walletId }?.name.orEmpty()
+                ListItem(
+                    headlineContent = { Text(l.label, maxLines = 1) },
+                    supportingContent = {
+                        Column {
+                            Text(l.date.frShort() + (if (l.enRetard) " · en retard" else "") + " · $wallet" +
+                                if (l.source == app.moneypilot.domain.Echeancier.Source.REPEREE) " · repéré" else "")
+                            manque?.let { Text("Il manquera ${Money.format(it.manqueCents)}", color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall) }
+                        }
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Money.format(-l.amountCents, signed = true), color = if (l.sortie) expenseColor() else incomeColor())
+                            if (l.source == app.moneypilot.domain.Echeancier.Source.REPEREE && l == calendrier.first { it.key == l.key && it.walletId == l.walletId }) {
+                                TextButton(onClick = {
+                                    vm.run("Échéance « ${l.label} » ajoutée") { saveRule(app.moneypilot.domain.Echeancier.enEcheance(l, txs, today)) }
+                                }) { Text("Ajouter") }
+                            }
+                        }
+                    },
+                )
             }
             if (suspicious.isNotEmpty()) item {
                 app.moneypilot.ui.components.MpCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

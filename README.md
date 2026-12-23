@@ -3,7 +3,36 @@
 Application Android native de gestion financière personnelle, en français, 100 % hors ligne.
 Cible : Google Pixel 10 Pro XL (fonctionne sur Android 11 et plus).
 
-Version actuelle : **0.17.0**
+Version actuelle : **0.21.1**
+
+## Nouveautés de la v0.21.1
+
+- Plan du mois accessible à tout moment : entrée dans Plus, Planifier, et tuile permanente sur l'accueil. Le plan peut être posé ou refait sur le dernier salaire reçu des 35 derniers jours.
+
+## Nouveautés de la v0.21.0 (MoneyPilot 1.0, lot B)
+
+- Plan du mois, le jour de la paie (notification, tuile d'accueil, écran « Plan du mois ») : argent des comptes courants, rentrées attendues, prélèvements jusqu'à la prochaine paie (échéances saisies et repérées), épargne réglable par 10 €, vie courante et montant par jour. Une fois validé : vie courante restante, par jour, et épargne réellement versée.
+- Salaire attendu lu dans MesHeures (40.2 et plus) et comparé aux virements de l'employeur : reçu, versement attendu, ou écart constaté non classé (le détail par mécanisme reste dans MesHeures). Contrat : `docs/paie-mesheures.md`. Interrupteur « Lien avec MesHeures » dans Plus, Sécurité.
+
+## Nouveautés de la v0.20.0 (MoneyPilot 1.0, lot A)
+
+- Échéances : nouvelle section « 31 prochains jours » sur les comptes courants, avec les échéances saisies et les prélèvements habituels repérés tout seuls dans l'historique (même libellé chaque mois, montant stable), un bouton pour en faire une échéance, et les retards de 5 jours au plus.
+- Alerte urgente, compte par compte, quand un prélèvement des 3 prochains jours trouvera le compte sans assez d'argent (un compte Revolut le rejetterait) ; une rentrée attendue ne compte qu'à partir du lendemain.
+- Socle : AGP 9.5, Gradle 9.6, Kotlin 2.5, Compose 2026.12, Room 2.8, SQLCipher 4.22 (compatibilité binaire vérifiée), compilation contre Android 17 (37.2), comportement Android inchangé (cible 35).
+- Compilation de l'APK signé uniquement à la main, avec le tag de la version.
+
+## Nouveautés de la v0.19.0
+
+- Preuve bancaire des virements des plateformes pour Étal (contrat version 2 de `docs/echange-etal.md`, `content://app.moneypilot.echange/mouvements`) : vente reçue, remboursement, annulation, frais, test de quelques centimes ou mouvement inconnu, avec niveau de confiance ; Vinted (Mangopay), eBay (eBay S.à r.l.), Depop, Opla, Leboncoin. Journal des transmissions : jamais deux fois « nouveau », corrections explicites, totaux de contrôle par plateforme et par mois. Ni solde, ni IBAN, ni opération sans rapport.
+- Base en version 4 (table `etal_journal` ajoutée, rien d'autre ne change) ; copie automatique et atomique de la base avant la migration (`moneypilot.db.avant-v4`, jamais effacée) ; si la copie échoue, la base n'est pas migrée.
+- Identifiant de journal et indicateur de reprise : après une base effacée ou un nouveau téléphone, Étal sait qu'il doit tout relire.
+- Attention : une base passée en version 4 ne s'ouvre plus avec une version antérieure de MoneyPilot.
+
+## Nouveautés de la v0.18.0
+
+- Centre (application du centre de commandement) peut lire la ligne résumé `content://app.moneypilot.resume/ligne`, comme Étal, qui reste autorisé : paquet `fr.centre.app` et certificat vérifiés, lecture seule, format inchangé (version 1), calcul toujours fait dans MoneyPilot.
+- Quand la ligne change (montant, ton, fin de période ; pas l'heure de calcul), MoneyPilot envoie à Centre seul la diffusion vide `fr.centre.app.action.REFRESH` pour qu'il la relise.
+- Plus, Sécurité : interrupteur « Lien avec Centre », actif par défaut ; coupé, Centre lit une ligne grise « lien avec Centre coupé ».
 
 ## Nouveautés de la v0.17.0
 

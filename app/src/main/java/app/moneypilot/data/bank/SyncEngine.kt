@@ -1,6 +1,10 @@
 package app.moneypilot.data.bank
 
 import app.moneypilot.exchange.EtalClient
+import app.moneypilot.exchange.MesHeuresClient
+import app.moneypilot.domain.SavingsPilot
+import app.moneypilot.domain.Projection
+import app.moneypilot.domain.PlanDuMois
 import app.moneypilot.domain.PayCycle
 import app.moneypilot.widget.BalanceWidget
 import android.Manifest
@@ -156,6 +160,17 @@ object Notifier {
         return true
     }
 
+    /** Paie reçue : invitation à poser le plan du mois (ouvre l'écran du plan). */
+    fun notifyPlan(ctx: Context, paieCents: Long): Boolean {
+        if (!allowed(ctx)) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java); channels(nm)
+        val n = builder(ctx, RECAP, "Paie reçue : pose ton plan du mois",
+            "${app.moneypilot.domain.Money.format(paieCents)} arrivés. Charges, épargne et vie courante en deux gestes.", emptyList(), null,
+            MainActivity.ACTION_PLAN, 52).build()
+        nm.notify(6, n)
+        return true
+    }
+
     /** Nouvelles opérations reçues de la banque : libellé et montant de chacune. */
     fun notifyNewOps(ctx: Context, ops: List<app.moneypilot.data.db.TransactionEntity>) {
         if (ops.isEmpty() || !allowed(ctx)) return
@@ -200,7 +215,18 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 r?.pending?.let { p -> app.bankPending = p }
             }
             val s = repo.snapshot()
-            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories))
+            val paie = MesHeuresClient.read(app)
+            val alerts = Alerts.list(s.wallets, s.categories, s.transactions, s.budgets, s.rules, s.links, LocalDate.now(), System.currentTimeMillis(), app.settings.cycleConfig(s.transactions, s.categories), paie)
+            // Paie reçue et pas encore de plan pour elle : une notification, une fois par paie.
+            runCatching {
+                val today0 = LocalDate.now()
+                val pilote = SavingsPilot.suggest(s.wallets, s.transactions,
+                    Projection.household(s.wallets, s.transactions, s.rules, today0, 30), today0)
+                val plan = PlanDuMois.decode(app.settings.planDuMois)
+                if (pilote != null && plan?.paie != pilote.paydayDate.toString() && app.settings.planNotifie != pilote.paydayDate.toString()) {
+                    if (Notifier.notifyPlan(app, pilote.paydayCents)) app.settings.planNotifie = pilote.paydayDate.toString()
+                }
+            }
             // Nouvelles opérations bancaires de cette synchro, détaillées.
             if (added > 0) Notifier.notifyNewOps(app, s.transactions.filter { it.importSource == "BANK" && it.createdAt >= started && it.deletedAt == null })
             // Une alerte n'est notifiée qu'à son apparition (ou le lendemain si elle est toujours là).

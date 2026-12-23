@@ -210,6 +210,31 @@ class AppSettings(context: Context) {
         }.toMap()
         set(v) = prefs.edit().putString("margin_alerted", v.entries.joinToString(";") { "${it.key}=${it.value.name}" }).apply()
 
+    /** Lecture du net attendu dans MesHeures (salaire attendu comparé aux virements). Actif par défaut, coupable dans Sécurité. */
+    var lienMesHeures: Boolean
+        get() = prefs.getBoolean("lien_mesheures", true)
+        set(v) = prefs.edit().putBoolean("lien_mesheures", v).apply()
+
+    /** Date de la paie pour laquelle l'invitation au plan a été notifiée (une fois par paie). */
+    var planNotifie: String
+        get() = prefs.getString("plan_notifie", "")!!
+        set(v) = prefs.edit().putString("plan_notifie", v).apply()
+
+    /** Plan du mois validé (JSON de PlanDuMois.Valide), vide s'il n'y en a pas. */
+    var planDuMois: String
+        get() = prefs.getString("plan_du_mois", "")!!
+        set(v) = prefs.edit().putString("plan_du_mois", v).apply()
+
+    /** Lecture de la ligne résumé par Centre. Actif par défaut, coupable dans Plus, Sécurité. */
+    var lienCentre: Boolean
+        get() = prefs.getBoolean("lien_centre", true)
+        set(v) = prefs.edit().putBoolean("lien_centre", v).apply()
+
+    /** Clé de la dernière ligne signalée à Centre (Resume.cle), pour ne prévenir qu'en cas de changement. */
+    var centreLastKey: String
+        get() = prefs.getString("centre_last_key", "")!!
+        set(v) = prefs.edit().putString("centre_last_key", v).apply()
+
     /** Échange avec Étal (Vinted Assistant), activé par l'utilisateur. */
     var echangeEtal: Boolean
         get() = prefs.getBoolean("echange_etal", false)

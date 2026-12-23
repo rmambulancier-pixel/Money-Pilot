@@ -1,0 +1,128 @@
+package app.moneypilot.domain
+
+import app.moneypilot.data.db.RecurringRuleEntity
+import app.moneypilot.data.db.TransactionEntity
+import app.moneypilot.data.db.WalletEntity
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.abs
+
+/**
+ * Calendrier des prélèvements des 31 prochains jours, compte courant par compte courant : les échéances saisies,
+ * plus les prélèvements repérés tout seuls dans l'historique (même libellé chaque mois, montant stable, voir
+ * Projection.monthlyFlows) qui ne correspondent à aucune échéance saisie.
+ *
+ * Alerte : si, dans les 3 prochains jours, un prélèvement trouvera un compte sans assez d'argent. Un compte Revolut ne
+ * passe pas en négatif : le prélèvement serait rejeté. Les rentrées attendues ne comptent que si elles arrivent la
+ * veille au plus tard ; le jour même, la charge passe d'abord (prudence).
+ */
+object Echeancier {
+    enum class Source { SAISIE, REPEREE }
+
+    /** amountCents : positif pour une sortie, négatif pour une rentrée (sert seulement au calcul des manques). */
+    data class Ligne(
+        val key: String, val label: String, val amountCents: Long, val date: LocalDate, val walletId: Long,
+        val source: Source, val ruleId: Long? = null, val enRetard: Boolean = false,
+        /** Jour habituel dans le mois (sert à créer une échéance à partir d'un prélèvement repéré). */
+        val jour: Int = date.dayOfMonth,
+    ) {
+        val sortie get() = amountCents > 0
+    }
+
+    data class Manque(val ligne: Ligne, val walletName: String, val soldeAvantCents: Long, val manqueCents: Long)
+
+    const val HORIZON_JOURS = 31L
+    const val ALERTE_JOURS = 3L
+    /** Un prélèvement repéré peut arriver jusqu'à 5 jours après son jour habituel avant d'être considéré comme manqué. */
+    private const val RETARD_JOURS = 5L
+
+    private fun courants(wallets: List<WalletEntity>) = wallets.filter { !it.archived && it.type == WalletType.COURANT }
+
+    private fun dateDans(m: YearMonth, jour: Int) = m.atDay(minOf(jour, m.lengthOfMonth()))
+
+    private fun signedKey(t: TransactionEntity) = (if (t.amountCents < 0) "-" else "+") + Text.merchantKey(t.label)
+
+    /** Une échéance saisie couvre déjà ce mouvement : même compte, même sens, et même marchand ou montant et jour proches. */
+    private fun couvert(f: Projection.Flow, walletId: Long, rules: List<RecurringRuleEntity>): Boolean = rules.any { r ->
+        r.active && r.walletId == walletId && (r.kind == TxKind.EXPENSE) == (f.amountCents < 0) && (
+            "${if (r.kind == TxKind.EXPENSE) "-" else "+"}${Text.merchantKey(r.label)}" == f.key ||
+                (abs(r.amountCents - abs(f.amountCents)) * 10 <= abs(f.amountCents) && abs(r.dayOfMonth - f.dayOfMonth) <= 3)
+            )
+    }
+
+    /** Mouvements mensuels repérés automatiquement (sorties et rentrées), à venir sur l'horizon, hors échéances saisies. */
+    fun reperes(wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate): List<Ligne> {
+        val active = txs.filter { it.deletedAt == null }
+        val m = YearMonth.from(today)
+        return courants(wallets).flatMap { w ->
+            val flows = Projection.monthlyFlows(w.id, active, today).filter { !couvert(it, w.id, rules) }
+            flows.flatMap { f ->
+                // Combien de fois ce mouvement est déjà passé ce mois-ci (acompte puis solde : rang 0 puis 1).
+                val passes = active.count { it.walletId == w.id && signedKey(it) == f.key && YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) == m }
+                val habituel = dateDans(m, f.dayOfMonth)
+                val ceMois: Ligne? = when {
+                    passes > f.rank -> null
+                    habituel.isBefore(today.minusDays(RETARD_JOURS)) -> null
+                    habituel.isBefore(today) -> Ligne(f.key, f.label, -f.amountCents, today, w.id, Source.REPEREE, enRetard = true, jour = f.dayOfMonth)
+                    else -> Ligne(f.key, f.label, -f.amountCents, habituel, w.id, Source.REPEREE, jour = f.dayOfMonth)
+                }
+                val suivants = generateSequence(m.plusMonths(1)) { it.plusMonths(1) }.take(2)
+                    .map { Ligne(f.key, f.label, -f.amountCents, dateDans(it, f.dayOfMonth), w.id, Source.REPEREE, jour = f.dayOfMonth) }
+                listOfNotNull(ceMois) + suivants
+            }
+        }.filter { !it.date.isAfter(today.plusDays(HORIZON_JOURS)) }
+    }
+
+    /** Échéances saisies non réglées, sur les comptes courants ; une échéance en retard de 5 jours au plus compte pour aujourd'hui. */
+    fun saisies(wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate): List<Ligne> {
+        val ids = courants(wallets).map { it.id }.toSet()
+        val range = DateRange(today.minusDays(RETARD_JOURS), today.plusDays(HORIZON_JOURS))
+        return FinanceEngine.occurrences(rules.filter { it.active && it.walletId in ids }, txs, range).filter { !it.paid }.map { o ->
+            val signe = if (o.rule.kind == TxKind.EXPENSE) o.rule.amountCents else -o.rule.amountCents
+            Ligne("regle:${o.rule.id}", o.rule.label, signe, maxOf(o.date, today), o.rule.walletId, Source.SAISIE, o.rule.id,
+                enRetard = o.date.isBefore(today), jour = o.rule.dayOfMonth)
+        }
+    }
+
+    /** Tout le calendrier, sorties et rentrées, trié par date puis sorties d'abord. */
+    fun calendrier(wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate): List<Ligne> =
+        (saisies(wallets, txs, rules, today) + reperes(wallets, txs, rules, today))
+            .sortedWith(compareBy<Ligne> { it.date }.thenBy { if (it.sortie) 0 else 1 }.thenByDescending { it.amountCents })
+
+    /**
+     * Prélèvements des [jours] prochains jours qui trouveront leur compte sans assez d'argent. Solde de départ : solde
+     * actuel du compte ; chaque rentrée attendue compte à partir du lendemain de sa date.
+     */
+    fun manques(
+        wallets: List<WalletEntity>, txs: List<TransactionEntity>, rules: List<RecurringRuleEntity>, today: LocalDate,
+        jours: Long = ALERTE_JOURS,
+    ): List<Manque> {
+        val soldes = FinanceEngine.balances(wallets, txs)
+        val cal = calendrier(wallets, txs, rules, today)
+        val limite = today.plusDays(jours)
+        return courants(wallets).flatMap { w ->
+            var solde = soldes[w.id] ?: 0L
+            val out = ArrayList<Manque>()
+            cal.filter { it.walletId == w.id && !it.date.isAfter(limite) }.forEach { l ->
+                if (l.sortie) {
+                    val avant = solde
+                    solde -= l.amountCents
+                    if (solde < 0) out += Manque(l, w.name, avant, minOf(l.amountCents, -solde))
+                } else {
+                    // Rentrée : disponible le lendemain ; la liste étant triée, les sorties du même jour sont déjà passées.
+                    solde -= l.amountCents
+                }
+            }
+            out
+        }
+    }
+
+    /** Échéance à créer à partir d'un prélèvement repéré ; catégorie reprise de la dernière opération du même marchand. */
+    fun enEcheance(l: Ligne, txs: List<TransactionEntity>, today: LocalDate): RecurringRuleEntity {
+        val derniere = txs.filter { it.deletedAt == null && it.walletId == l.walletId && signedKey(it) == l.key }.maxByOrNull { it.dateEpochDay }
+        return RecurringRuleEntity(
+            label = l.label, kind = if (l.sortie) TxKind.EXPENSE else TxKind.INCOME, amountCents = abs(l.amountCents),
+            categoryId = derniere?.categoryId, walletId = l.walletId, dayOfMonth = l.jour, startEpochDay = today.toEpochDay(),
+        )
+    }
+}

@@ -9,6 +9,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import app.moneypilot.MoneyPilotApp
 import app.moneypilot.domain.Echange
+import app.moneypilot.domain.Preuves
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
@@ -24,7 +25,8 @@ object Signatures {
 /**
  * Document « banque » pour Étal : virements des plateformes et achats pour la revente, rien d'autre.
  * Lisible uniquement par Étal (paquet et certificat vérifiés), et seulement si l'utilisateur a activé l'échange.
- * En lecture seule. URI : content://app.moneypilot.echange/banque?depuis=AAAA-MM-JJ
+ * En lecture seule. URI : content://app.moneypilot.echange/banque?depuis=AAAA-MM-JJ (version 1)
+ * et content://app.moneypilot.echange/mouvements?apres=N (version 2, preuves bancaires).
  */
 class EchangeProvider : ContentProvider() {
     override fun onCreate() = true
@@ -37,11 +39,20 @@ class EchangeProvider : ContentProvider() {
         val app = ctx.applicationContext as MoneyPilotApp
         val cursor = MatrixCursor(arrayOf("json", "etat"))
         if (!app.settings.echangeEtal) { cursor.addRow(arrayOf(null, "desactive")); return cursor }
-        if (uri.lastPathSegment != "banque") return null
+        val path = uri.lastPathSegment
+        if (path != "banque" && path != "mouvements") return null
         val repo = app.repository().getOrNull() ?: run { cursor.addRow(arrayOf(null, "indisponible")); return cursor }
+        val now = OffsetDateTime.now().withNano(0).toString()
+        if (path == "mouvements") {
+            // Contrat version 2 : preuves bancaires, journal des transmissions lu à partir du numéro [apres].
+            val apres = uri.getQueryParameter("apres")?.toLongOrNull() ?: 0L
+            val doc = kotlinx.coroutines.runBlocking { repo.echangeMouvements(apres, LocalDate.now().minusMonths(13).withDayOfMonth(1), now) }
+            cursor.addRow(arrayOf(Echange.json.encodeToString(Preuves.Document.serializer(), doc), "ok"))
+            return cursor
+        }
         val depuis = uri.getQueryParameter("depuis")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: LocalDate.now().minusMonths(13).withDayOfMonth(1)
-        val doc = kotlinx.coroutines.runBlocking { repo.echangeBanque(depuis, OffsetDateTime.now().withNano(0).toString()) }
+        val doc = kotlinx.coroutines.runBlocking { repo.echangeBanque(depuis, now) }
         cursor.addRow(arrayOf(Echange.json.encodeToString(Echange.Banque.serializer(), doc), "ok"))
         return cursor
     }
@@ -51,6 +62,23 @@ class EchangeProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException("Lecture seule")
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
         throw UnsupportedOperationException("Lecture seule")
+}
+
+/** Lecture du net attendu dans MesHeures : seulement si MesHeures est signé par sa clé et que le lien est actif. */
+object MesHeuresClient {
+    fun genuine(ctx: Context) =
+        runCatching { ctx.packageManager.getPackageInfo(app.moneypilot.domain.SalaireAttendu.MESHEURES_PACKAGE, 0); true }.getOrDefault(false) &&
+            Signatures.trusted(ctx, app.moneypilot.domain.SalaireAttendu.MESHEURES_PACKAGE, app.moneypilot.domain.SalaireAttendu.MESHEURES_CERT_SHA256)
+
+    fun read(ctx: Context): app.moneypilot.domain.SalaireAttendu.Document? {
+        val mp = ctx.applicationContext as? MoneyPilotApp ?: return null
+        if (!mp.settings.lienMesHeures || !genuine(ctx)) return null
+        return runCatching {
+            ctx.contentResolver.query(Uri.parse("content://${app.moneypilot.domain.SalaireAttendu.MESHEURES_AUTHORITY}/paie"), null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let(app.moneypilot.domain.SalaireAttendu::parse) else null
+            }
+        }.getOrNull()
+    }
 }
 
 /** Lecture du document « activite » d'Étal (ventes, commandes fournisseurs, fournitures, stock). */

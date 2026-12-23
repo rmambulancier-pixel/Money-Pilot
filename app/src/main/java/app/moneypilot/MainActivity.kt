@@ -61,6 +61,7 @@ import app.moneypilot.ui.Tab
 import app.moneypilot.data.bank.BankService
 import app.moneypilot.ui.components.MpIcons
 import app.moneypilot.ui.screens.BoutiqueScreen
+import app.moneypilot.ui.screens.PlanScreen
 import app.moneypilot.ui.screens.AboutScreen
 import app.moneypilot.ui.screens.PayCycleScreen
 import app.moneypilot.ui.screens.SavingsPlanScreen
@@ -108,8 +109,9 @@ class MainActivity : FragmentActivity() {
         const val ACTION_ASK = "app.moneypilot.action.ASK"
         const val ACTION_ALERTS = "app.moneypilot.action.ALERTS"
         const val ACTION_BOUTIQUE = "app.moneypilot.action.BOUTIQUE"
+        const val ACTION_PLAN = "app.moneypilot.action.PLAN"
         const val ACTION_OPERATIONS = "app.moneypilot.action.OPERATIONS"
-        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS, ACTION_BOUTIQUE)
+        private val SHORTCUT_ACTIONS = setOf(ACTION_EXPENSE, ACTION_INCOME, ACTION_SAVINGS, ACTION_ASK, ACTION_ALERTS, ACTION_OPERATIONS, ACTION_BOUTIQUE, ACTION_PLAN)
     }
 
 
@@ -275,6 +277,7 @@ class MainActivity : FragmentActivity() {
                 ACTION_ASK -> vm.selectTab(Tab.HOME)
                 ACTION_ALERTS -> vm.push(Route.Alerts)
                 ACTION_BOUTIQUE -> vm.push(Route.Boutique)
+                ACTION_PLAN -> vm.push(Route.Plan)
                 ACTION_OPERATIONS -> vm.selectTab(Tab.OPERATIONS)
             }
             shortcut = null
@@ -342,6 +345,7 @@ class MainActivity : FragmentActivity() {
                     Route.Cycle -> PayCycleScreen(vm, app.settings)
                     Route.Savings -> SavingsPlanScreen(vm)
                     Route.Boutique -> BoutiqueScreen(vm)
+                    Route.Plan -> PlanScreen(vm)
                     Route.Alerts -> AlertsScreen(vm)
                     Route.Investments -> InvestmentsScreen(vm, app.settings)
                     Route.Subscriptions -> SubscriptionsScreen(vm)

@@ -108,6 +108,7 @@ fun MoreScreen(vm: MainViewModel) {
             MoreEntry("IA du téléphone", "Gemini Nano, sur l'appareil", app.moneypilot.ui.components.MpIcons.Sparkle) { vm.push(Route.LocalAi) },
         )) }
         item { MoreGroup("Planifier", listOf(
+            MoreEntry("Plan du mois", "Vie courante jusqu'à la paie, salaire attendu (MesHeures)", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Plan) },
             MoreEntry("Mois et paie", "Caler les mois sur ton salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Cycle) },
             MoreEntry("Échéances", "Loyer, abonnements, crédits, salaire", app.moneypilot.ui.components.MpIcons.Calendar) { vm.push(Route.Schedule) },
             MoreEntry("Objectifs d'épargne", "Voyage, fonds d'urgence…", app.moneypilot.ui.components.MpIcons.Flag) { vm.push(Route.Goals) },
@@ -646,6 +647,9 @@ fun SecurityScreen(
     var etal by remember { mutableStateOf(settings.echangeEtal) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val etalHere = remember { app.moneypilot.exchange.EtalClient.genuine(ctx) }
+    val centreHere = remember { app.moneypilot.exchange.Signatures.trusted(ctx, app.moneypilot.domain.Echange.CENTRE_PACKAGE, app.moneypilot.domain.Echange.CENTRE_CERT_SHA256) }
+    var centre by remember { mutableStateOf(settings.lienCentre) }
+    var mesheures by remember { mutableStateOf(settings.lienMesHeures) }
     var delay by remember { mutableStateOf(settings.relockDelaySeconds) }
     var wipeStep by remember { mutableStateOf(0) }
     var wipeText by remember { mutableStateOf("") }
@@ -684,7 +688,7 @@ fun SecurityScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Montants dans le widget")
-                    Text("Les widgets et le centre de commandement d'Étal ne sont pas protégés par le verrouillage : désactive pour masquer les montants",
+                    Text("Les widgets, Centre et Étal ne sont pas protégés par le verrouillage : désactive pour masquer les montants",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(widgetAmounts, { widgetAmounts = it; settings.widgetShowAmounts = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
@@ -697,6 +701,22 @@ fun SecurityScreen(
                         "MoneyPilot lit tes ventes et tes commandes fournisseurs. Sur le téléphone seulement.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(etal, { etal = it; settings.echangeEtal = it; vm.refreshEtal() })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lien avec MesHeures")
+                    Text("MoneyPilot lit le net attendu des derniers relevés de MesHeures pour le comparer aux virements reçus. Rien d'autre, sur le téléphone seulement.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(mesheures, { mesheures = it; settings.lienMesHeures = it; vm.refreshMesHeures() })
+            }
+            if (centreHere || !centre) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lien avec Centre")
+                    Text("Centre lit ton montant sûr par jour et ton disponible, arrondis à l'euro, rien d'autre. Sur le téléphone seulement.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(centre, { centre = it; settings.lienCentre = it; app.moneypilot.widget.BalanceWidget.refresh(ctx) })
             }
             HorizontalDivider()
             Text("Zone de danger", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
