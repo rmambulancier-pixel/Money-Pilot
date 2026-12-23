@@ -1,5 +1,5 @@
 # APK signé : uniquement à la main (Actions, Build APK, Run workflow), avec le tag de la version.
-# Avec sha256 : signe l'APK déjà compilé ailleurs et déposé en brouillon (scripts/deposer-apk.sh), environ une minute.
+# Avec sha256 : signe l'APK déjà compilé ailleurs et déposé sur une branche de transport (scripts/deposer-apk.sh), environ une minute.
 # Sans sha256 : compile et signe dans GitHub, 5 à 7 minutes. Voie de secours.
 # Aucun déclenchement automatique : chaque passage consomme des minutes GitHub Actions.
 name: Build APK
@@ -11,7 +11,7 @@ on:
         description: "Tag de la version, v + versionName (ex. v0.19.0)"
         required: true
       sha256:
-        description: "SHA-256 de l'APK non signé déposé en brouillon (vide : tout compiler ici)"
+        description: "SHA-256 de l'APK non signé déposé (vide : tout compiler ici)"
         default: ""
       tests:
         description: "Relancer les tests unitaires dans GitHub (déjà passés en local)"
@@ -37,19 +37,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Retrouver le brouillon
+      # Branche de transport : l'APK et le commit dont il vient, rien d'autre.
+      - name: Retrouver l'APK déposé
         run: |
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
           CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
           if [ "$TAG" != "v$VERSION" ]; then echo "::error::Tag $TAG différent de v$VERSION (versionName)."; exit 1; fi
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then echo "::error::Le tag $TAG existe déjà."; exit 1; fi
-          # Un seul brouillon, pour ce commit précis : l'APK signé doit correspondre au code de la branche choisie.
-          ID=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -r --arg t "$TAG" --arg c "$GITHUB_SHA" '[.[] | select(.draft and .tag_name==$t and .target_commitish==$c)] | if length==1 then .[0].id else empty end')
-          if [ -z "$ID" ]; then echo "::error::Aucun brouillon unique $TAG pour le commit $GITHUB_SHA."; exit 1; fi
-          ASSET=$(gh api "repos/$GH_REPO/releases/$ID" --jq '.assets[] | select(.name=="non-signe.apk") | .id')
-          if [ -z "$ASSET" ]; then echo "::error::Le brouillon ne contient pas non-signe.apk."; exit 1; fi
-          gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$ASSET" > "$RUNNER_TEMP/non-signe.apk"
-          { echo "VERSION=$VERSION"; echo "CODE=$CODE"; echo "ID=$ID"; echo "ASSET=$ASSET"; } >> "$GITHUB_ENV"
+          if ! git fetch -q --depth 1 origin "refs/heads/claude/apk-$TAG"; then echo "::error::Aucun APK déposé pour $TAG."; exit 1; fi
+          if [ "$(git show FETCH_HEAD:commit)" != "$GITHUB_SHA" ]; then echo "::error::L'APK déposé ne vient pas du commit $GITHUB_SHA."; exit 1; fi
+          git show FETCH_HEAD:non-signe.apk > "$RUNNER_TEMP/non-signe.apk"
+          { echo "VERSION=$VERSION"; echo "CODE=$CODE"; } >> "$GITHUB_ENV"
 
       - name: Contrôler et signer
         env:
@@ -69,11 +67,13 @@ jobs:
         run: |
           SUM=$(sha256sum "MoneyPilot-$VERSION.apk" | cut -d' ' -f1)
           echo "SHA-256 de l'APK : $SUM" | tee -a "$GITHUB_STEP_SUMMARY"
-          gh api -X POST -H "Content-Type: application/vnd.android.package-archive" --input "MoneyPilot-$VERSION.apk" \
-            "https://uploads.github.com/repos/$GH_REPO/releases/$ID/assets?name=MoneyPilot-$VERSION.apk" --jq .state
-          gh api -X DELETE "repos/$GH_REPO/releases/assets/$ASSET"
-          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false \
-            -f body="APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA. SHA-256 : $SUM" --jq .html_url
+          gh release create "$TAG" "MoneyPilot-$VERSION.apk" \
+            --title "MoneyPilot $VERSION" \
+            --notes "APK signé avec la clé MoneyPilot. Commit $GITHUB_SHA. SHA-256 : $SUM" \
+            --target "$GITHUB_SHA"
+
+      - name: Supprimer la branche de transport
+        run: git push -q origin --delete "claude/apk-$TAG"
 
   build:
     if: inputs.sha256 == ''

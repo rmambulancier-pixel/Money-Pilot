@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dépose l'APK compilé ici dans un brouillon de Release, invisible du public. Ne lance PAS la signature : elle consomme une minute
+# Dépose l'APK compilé ici sur une branche de transport, que GitHub supprime après signature. Ne lance PAS la signature : elle consomme une minute
 # GitHub Actions et attend l'accord explicite de Mickaël. Usage : scripts/deposer-apk.sh, après ./gradlew assembleRelease
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,15 +15,16 @@ commit=$(git rev-parse HEAD)
 [ "$(git ls-remote origin "refs/heads/$branche" | cut -f1)" = "$commit" ] || stop "branche $branche non poussée."
 tag=v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
 [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || stop "$tag est déjà publié."
-[ -z "$(gh api "repos/$depot/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")" ] || stop "une Release ou un brouillon $tag existe déjà."
 
 somme=$(sha256sum "$apk" | cut -d' ' -f1)
-id=$(gh api -X POST "repos/$depot/releases" -f tag_name="$tag" -f target_commitish="$commit" -f name="MoneyPilot ${tag#v}" \
-  -f body="APK non signé, en attente de signature." -F draft=true --jq .id)
-gh api -X POST -H "Content-Type: application/vnd.android.package-archive" --input "$apk" \
-  "https://uploads.github.com/repos/$depot/releases/$id/assets?name=non-signe.apk" --jq '"Déposé : \(.name), \(.size) octets"'
+# Commit sans parent : la branche ne porte que l'APK et le commit d'origine, sans toucher aux fichiers de travail.
+b_apk=$(git hash-object -w "$apk")
+b_commit=$(printf '%s\n' "$commit" | git hash-object -w --stdin)
+arbre=$(printf '100644 blob %s\tcommit\n100644 blob %s\tnon-signe.apk\n' "$b_commit" "$b_apk" | git mktree)
+depose=$(git commit-tree "$arbre" -m "APK non signé $tag, à signer")
+git push -q --force origin "$depose:refs/heads/claude/apk-$tag"
 cat <<FIN
-Brouillon $id, $tag, commit ${commit:0:7}, SHA-256 $somme
+Déposé sur claude/apk-$tag : commit ${commit:0:7}, SHA-256 $somme
 Après accord explicite :
 gh api -X POST repos/$depot/actions/workflows/build-apk.yml/dispatches -f ref=$branche -f 'inputs[tag]=$tag' -f 'inputs[sha256]=$somme'
 FIN
