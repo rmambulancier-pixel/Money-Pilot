@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import app.moneypilot.BuildConfig
 import app.moneypilot.MoneyPilotApp
+import app.moneypilot.data.ai.LocalAi
 import app.moneypilot.data.db.AppDatabase
 import app.moneypilot.domain.TxKind
 import app.moneypilot.widget.LiveNotificationService
@@ -35,7 +36,7 @@ object Report {
         line("Montants dans le widget", s.widgetShowAmounts)
         line("Paiements en direct activés", LiveNotificationService.isEnabled(ctx))
         line("Notifications autorisées", NotificationManagerCompat.from(ctx).areNotificationsEnabled())
-        line("IA du téléphone", runCatching { app.ai.refresh() }.getOrNull() ?: "inconnu")
+        line("IA du téléphone", runCatching { app.ai.refresh() }.getOrNull()?.let { if (it == LocalAi.State.ERROR) "$it, ${app.ai.lastError}" else it } ?: "inconnu")
         line("Épargne configurée", s.savingsWalletId > 0); line("Placements configurés", s.investWalletId > 0)
         val repo = app.repository().getOrNull()
         if (repo == null) {

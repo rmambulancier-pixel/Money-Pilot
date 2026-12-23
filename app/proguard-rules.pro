@@ -20,6 +20,10 @@
     public static ** valueOf(java.lang.String);
 }
 
+# IA du téléphone : ML Kit crée son point d'entrée par son nom. Depuis AGP 9, « -keep class X » ne garde plus le constructeur vide,
+# et la règle livrée par firebase-components 16.1 ne le demande pas : sans lui, NullPointerException au premier appel (0.20.0 à 0.24.0).
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+
 # pdfbox-android (lecture des relevés PDF) : décodeur JPEG 2000 optionnel absent, classes chargées par réflexion conservées.
 -dontwarn com.gemalto.jp2.**
 -keep class com.tom_roush.pdfbox.** { *; }

@@ -16,6 +16,10 @@ commit=$(git rev-parse HEAD)
 tag=v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
 [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || stop "$tag est déjà publié."
 
+# Une classe créée par son nom et privée de constructeur ne se voit que sur le téléphone : contrôlée ici, avant toute minute GitHub.
+export ANDROID_HOME=${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null)}
+scripts/verifier-apk.py "$apk"
+
 somme=$(sha256sum "$apk" | cut -d' ' -f1)
 # Commit sans parent : la branche ne porte que l'APK et le commit d'origine, sans toucher aux fichiers de travail.
 b_apk=$(git hash-object -w "$apk")

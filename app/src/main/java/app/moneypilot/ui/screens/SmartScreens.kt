@@ -292,10 +292,10 @@ fun LocalAiScreen(vm: MainViewModel) {
                 LocalAi.State.DOWNLOADABLE -> "Disponible sur ce téléphone, à télécharger une fois (géré par Android, partagé avec d'autres apps)."
                 LocalAi.State.DOWNLOADING -> "Téléchargement en cours… Ça peut prendre quelques minutes, en Wi-Fi de préférence."
                 LocalAi.State.UNAVAILABLE -> "Pas disponible sur ce téléphone pour l'instant. Le service système AICore doit être à jour (Play Store) ; certains téléphones ne l'ont pas."
-                LocalAi.State.ERROR -> "Erreur : ${ai?.lastError ?: "inconnue"}. Mets à jour « AICore » et « Services système Android » dans le Play Store, puis réessaie."
+                LocalAi.State.ERROR -> LocalAi.phraseErreur(ai?.lastError, ai?.erreurInterne == true)
                 LocalAi.State.UNKNOWN -> "Vérification…"
             }, style = MaterialTheme.typography.bodyLarge)
-            if (state == LocalAi.State.DOWNLOADABLE || state == LocalAi.State.ERROR) {
+            if (state == LocalAi.State.DOWNLOADABLE || (state == LocalAi.State.ERROR && ai?.erreurInterne != true)) {
                 Button(onClick = { scope.launch { ai?.download() } }) { Text("Télécharger le modèle") }
             }
             OutlinedButton(onClick = { scope.launch { ai?.refresh() } }) { Text("Vérifier à nouveau") }
