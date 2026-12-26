@@ -143,7 +143,7 @@ fun QuickInputBar(vm: MainViewModel) {
     OutlinedTextField(
         value = text,
         onValueChange = { text = it },
-        placeholder = { Text("Saisir une dépense ou poser une question…") },
+        placeholder = { Text("Dépense ou question…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -211,6 +211,11 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
     var sheet by remember { mutableStateOf<String?>(null) }
     var mergeAsk by remember { mutableStateOf<app.moneypilot.domain.WalletMerge.Suggestion?>(null) }
     var setupSavings by remember { mutableStateOf(false) }
+
+    // Parcours de toutes les opérations : refait seulement quand elles changent, pas à chaque rafraîchissement de l'écran.
+    val uncategorized = remember(txs) { txs.count { it.deletedAt == null && it.categoryId == null && it.kind != TxKind.TRANSFER } }
+    val savingsCandidates = remember(txs) { app.moneypilot.domain.SavingsMoves.candidates(txs) }
+    val used = remember(txs, links) { txs.map { it.walletId }.toSet() + links.map { it.walletId } }
 
     // Les paiements pas encore comptabilisés sont déjà dépensés : le tableau les retire du montant sûr.
     val notYet = waiting.sumOf { it.amountCents } + liveUncovered.sumOf { it.amountCents }
@@ -327,9 +332,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             reviews.forEach { r -> add(TodoData(Icons.Rounded.ContentCopy, Color(0xFF8E7CFF), "${r.plan.size} opération(s) à vérifier", r.title.removePrefix("À vérifier : ")) { vm.openReview(r) }) }
             if (missed.isNotEmpty()) add(TodoData(Icons.Rounded.EventBusy, Color(0xFFF59E0B), "${missed.size} échéance${if (missed.size > 1) "s" else ""} non retrouvée${if (missed.size > 1) "s" else ""}",
                 missed.joinToString(", ") { it.rule.label.take(18) }) { vm.push(Route.Schedule) })
-            val uncategorized = txs.count { it.deletedAt == null && it.categoryId == null && it.kind != TxKind.TRANSFER }
             if (uncategorized >= 5) add(TodoData(Icons.Rounded.Sell, Color(0xFF4F8DFF), "$uncategorized opérations sans catégorie", "À classer par marchand, en quelques gestes") { vm.push(Route.Categorize) })
-            val savingsCandidates = app.moneypilot.domain.SavingsMoves.candidates(txs)
             val savingsConfigured = settings.savingsWalletId > 0 && wallets.any { it.id == settings.savingsWalletId }
             if (savingsCandidates.isNotEmpty() && !savingsConfigured) add(TodoData(Icons.Rounded.Savings, Color(0xFF26A69A), "Suivre ton compte d'épargne",
                 "${savingsCandidates.size} mouvements à transformer en virements") { setupSavings = true })
@@ -360,7 +363,6 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
             item { SpendingCard(txs, cats, period, forecast.summary.incomeCents, forecast.summary.expenseCents) { vm.selectTab(Tab.STATS) } }
         }
 
-        val used = txs.map { it.walletId }.toSet() + links.map { it.walletId }
         val shownWallets = wallets.filter { !it.archived && (it.id in used || (balances[it.id] ?: 0L) != 0L || wallets.size <= 2) }
         if (shownWallets.isNotEmpty()) {
             item {
@@ -559,12 +561,16 @@ private fun HeroCard(t: app.moneypilot.domain.Tableau.Resultat, today: LocalDate
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(white.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Reste pour vivre", style = MaterialTheme.typography.labelMedium, color = soft)
-                    Text(Money.format(t.situation.resteCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
+                // Quand le grand chiffre est déjà ce qu'il reste pour vivre, on ne le répète pas.
+                val autre = t.situation.resteCents != safe.shownCents
+                if (autre) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reste pour vivre", style = MaterialTheme.typography.labelMedium, color = soft)
+                        Text(Money.format(t.situation.resteCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(Modifier.width(1.dp).height(34.dp).background(white.copy(alpha = 0.3f)).align(Alignment.CenterVertically))
                 }
-                Box(Modifier.width(1.dp).height(34.dp).background(white.copy(alpha = 0.3f)).align(Alignment.CenterVertically))
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Column(Modifier.weight(1f).padding(start = if (autre) 14.dp else 0.dp)) {
                     Text("Sur les comptes", style = MaterialTheme.typography.labelMedium, color = soft)
                     Text(Money.format(t.disponibleCents), style = MaterialTheme.typography.titleMedium, color = white, fontWeight = FontWeight.SemiBold)
                 }

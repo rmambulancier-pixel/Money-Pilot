@@ -395,9 +395,9 @@ fun ScheduleScreen(vm: MainViewModel) {
                     }
                 }
             }
-            item { SectionTitle("Ce mois-ci") }
+            item { SectionTitle("Saisies à la main, ce mois-ci") }
             if (occ.isEmpty()) item {
-                Text("Aucune échéance ce mois-ci. Ajoutez loyer, abonnements, crédits ou salaire avec le bouton +.",
+                Text("Aucune échéance saisie pour ce mois-ci. Le bouton + en ajoute une : loyer, abonnement, crédit, salaire.",
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(occ, key = { "o${it.rule.id}-${it.date}" }) { o ->
