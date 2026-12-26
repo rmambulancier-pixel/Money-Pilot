@@ -2,9 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- INTERNET sert UNIQUEMENT à la synchronisation bancaire optionnelle (api.enablebanking.com
-         et pages d'authentification de la banque). Aucun autre code de l'app n'ouvre de connexion,
-         aucune donnée n'est envoyée à un service d'IA. Le trafic en clair est interdit. -->
+    <!-- INTERNET sert à deux fonctions optionnelles, lancées par l'utilisateur : la synchronisation bancaire
+         (api.enablebanking.com et pages d'authentification de la banque) et la recherche d'un commerce
+         (nominatim.openstreetmap.org, nom et ville seulement). Aucune donnée n'est envoyée à un service d'IA.
+         Le trafic en clair est interdit. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Alertes : budget dépassé, échéance proche, accès bancaire à renouveler. -->
@@ -42,7 +43,7 @@
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/Theme.MoneyPilot"
-        tools:targetApi="35">
+        tools:targetApi="37">
 
         <activity
             android:name=".MainActivity"

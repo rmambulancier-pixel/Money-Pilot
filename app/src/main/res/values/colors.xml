@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Même valeur que le fond clair de ui/theme/Theme.kt. -->
+    <color name="mp_fond">#FFF3F5FA</color>
+</resources>

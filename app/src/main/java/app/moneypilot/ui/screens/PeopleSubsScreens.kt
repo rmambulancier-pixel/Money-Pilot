@@ -76,7 +76,7 @@ fun SubscriptionsScreen(vm: MainViewModel) {
                 item { SectionTitle("$cat · ${Money.format(l.sumOf { it.amountCents })} / mois") }
                 items(l, key = { "s${it.key}${it.amountCents}" }) { s ->
                     ListItem(
-                        headlineContent = { Text(s.label.take(40)) },
+                        headlineContent = { Text(app.moneypilot.domain.Text.prettyLabel(s.label), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         supportingContent = {
                             Column {
                                 Text("Depuis ${s.firstDate.dm()} · dernier le ${s.lastDate.dm()} · prochain vers le ${s.nextDate.dm()}", style = MaterialTheme.typography.bodySmall)
@@ -84,7 +84,7 @@ fun SubscriptionsScreen(vm: MainViewModel) {
                                 TextButton(onClick = { cancel = s }) { Text("Résilier") }
                             }
                         },
-                        trailingContent = { Text(Money.format(s.amountCents), fontWeight = FontWeight.SemiBold) },
+                        trailingContent = { Text(Money.format(s.amountCents), style = MaterialTheme.typography.titleSmall) },
                     )
                 }
             }

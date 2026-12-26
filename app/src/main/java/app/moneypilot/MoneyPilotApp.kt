@@ -6,7 +6,7 @@ import app.moneypilot.data.Repository
 import app.moneypilot.data.db.AppDatabase
 import app.moneypilot.data.security.DbKeyManager
 
-class MoneyPilotApp : Application() {
+open class MoneyPilotApp : Application() {
 
     /**
      * Bénéfice net reçu d'Étal : notifie tout de suite les ventes récentes et le mois en orange ou rouge, une fois par
@@ -23,7 +23,11 @@ class MoneyPilotApp : Application() {
         app.moneypilot.diag.Diagnostics.appStartNanos = System.nanoTime()
         super.onCreate()
         app.moneypilot.diag.Diagnostics.installCrashHandler(this)
-        // Contrôle périodique en arrière-plan : synchro bancaire (si activée) et alertes.
+        programmerControle()
+    }
+
+    /** Contrôle périodique en arrière-plan : synchro bancaire (si activée) et alertes. Remplacé dans les essais. */
+    protected open fun programmerControle() {
         androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "moneypilot-check", androidx.work.ExistingPeriodicWorkPolicy.KEEP,
             androidx.work.PeriodicWorkRequestBuilder<app.moneypilot.data.bank.CheckWorker>(8, java.util.concurrent.TimeUnit.HOURS).build(),
@@ -44,7 +48,14 @@ class MoneyPilotApp : Application() {
     /** IA du téléphone (Gemini Nano), partagée par les écrans. */
     val ai by lazy { app.moneypilot.data.ai.LocalAi() }
 
-    private var repositoryResult: Result<Repository>? = null
+    @Volatile private var repositoryResult: Result<Repository>? = null
+
+    /** La base si elle est déjà ouverte, sans attendre ni bloquer ; null sinon. */
+    fun repositoryDejaOuvert(): Result<Repository>? = repositoryResult
+
+    /** Essais seulement : une base en mémoire à la place de la base chiffrée. */
+    @androidx.annotation.VisibleForTesting
+    fun poserBase(r: Result<Repository>) { repositoryResult = r }
 
     /**
      * Ouvre la base chiffrée au premier appel. En cas d'échec (clé perdue),

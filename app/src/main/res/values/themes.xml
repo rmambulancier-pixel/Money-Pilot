@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Fond de la fenêtre et de l'écran de lancement : celui de l'application, clair ou sombre (values-night). -->
     <style name="Theme.MoneyPilot" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/mp_fond</item>
     </style>
 </resources>

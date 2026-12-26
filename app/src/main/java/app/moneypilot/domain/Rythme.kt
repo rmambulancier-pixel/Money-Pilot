@@ -269,7 +269,8 @@ object Rythme {
         val b = s.besoin ?: return null
         val habitude = "${Money.formatWhole(b.jourCents)} par jour"
         if (s.verdict == Verdict.TIENT) return "En restant autour de ${Money.formatWhole(b.semaineCents)} par semaine, l'habitude du foyer, ça tient jusqu'à ${jusque(s)}" +
-            if (s.margeCents >= 10_00) ", avec ${Resume.euros(s.margeCents)} de marge." else "."
+            // La marge porte sur tout l'argent des comptes, pas sur le montant à dépenser affiché au-dessus : on le dit.
+            if (s.margeCents >= 10_00) " : au plus bas, il resterait ${Resume.euros(s.margeCents)} sur les comptes." else "."
         val constat = when {
             s.tresorerieCents < 0 -> "Ce qui est à payer d'ici là prend tout ce qu'il y a sur les comptes."
             s.resteCents < 1_00 -> "Il ne reste presque rien pour ${n(s.jours, "jour")}."

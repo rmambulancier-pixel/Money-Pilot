@@ -31,9 +31,9 @@ android {
     defaultConfig {
         applicationId = "app.moneypilot"
         minSdk = 30
-        targetSdk = 35
-        versionCode = 52
-        versionName = "0.24.1"
+        targetSdk = 37
+        versionCode = 53
+        versionName = "0.25.0"
     }
 
     signingConfigs {
@@ -76,6 +76,9 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // pdfbox-android embarque BouncyCastle, dont 3,8 Mo de tables de chiffrement « post-quantique » (Picnic, SIKE)
+        // qu'aucune lecture de relevé PDF n'utilise.
+        resources.excludes += "org/bouncycastle/pqc/**"
     }
 }
 
