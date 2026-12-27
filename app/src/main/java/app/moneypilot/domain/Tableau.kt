@@ -64,6 +64,8 @@ object Tableau {
         prevues: List<PlannedExpenseEntity> = emptyList(), coffre: List<CoffrePaymentEntity> = emptyList(),
         /** L'épargne sert de réserve aux dépenses à prévoir. */
         epargneEnReserve: Boolean = true,
+        /** Paiements en direct absents du solde de la banque ([LiveOps.horsSolde]). */
+        enDirectComptesCents: Long = enDirectCents,
     ): Resultat {
         val period = PayCycle.range(PayCycle.monthOf(today, cfg), cfg, today)
         val next = PayCycle.nextPay(cfg, today)
@@ -78,10 +80,10 @@ object Tableau {
         val epargne = if (epargneEnReserve) wallets.filter { !it.archived && it.type == WalletType.EPARGNE }.sumOf { (soldes[it.id] ?: 0L).coerceAtLeast(0) } else 0
         val paie = maxOf(next?.date ?: period.end.plusDays(1), horizon.plusDays(1))
         val prevoir = APrevoir.bilan(prevues, txs, epargne, horizon, paie, today, Echeancier.coffreAPreparer(coffre, calendrier, horizon, exclus), comptesDIciLa, epargnePrevueCents)
-        val safe = SafeToSpend.compute(wallets, txs, rules, period, today, cfg, enDirectCents, enAttenteCents, cats, comptees, epargnePrevueCents + prevoir.avantCents, besoin)
+        val safe = SafeToSpend.compute(wallets, txs, rules, period, today, cfg, enDirectCents, enAttenteCents, cats, comptees, epargnePrevueCents + prevoir.avantCents, besoin, enDirectComptesCents)
         val s = Rythme.situation(wallets, txs, cats, today, period, safe, comptees, vie, semaines, besoin, enDirectCents + enAttenteCents)
         val employeurs = Salary.employerKeys(txs, cats)
-        return Resultat(period, FinanceEngine.availableBalance(wallets, txs), enDirectCents, epargnePrevueCents, safe, comptesDIciLa,
+        return Resultat(period, FinanceEngine.availableBalance(wallets, txs), enDirectComptesCents, epargnePrevueCents, safe, comptesDIciLa,
             calendrier.filter { !it.sortie && it.source == Echeancier.Source.REPEREE && !it.date.isAfter(horizon) && it.key.removePrefix("+") !in employeurs },
             Possibles.detecter(wallets, txs, cats, today, horizon, comptesDIciLa, exclus), s, vie, prevoir,
             calendrier.filter { it.ecart != null && !it.date.isAfter(horizon) })

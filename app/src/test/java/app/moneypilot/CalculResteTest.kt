@@ -17,9 +17,10 @@ class CalculResteTest {
             val rentrees = n(50_000); val aPayer = n(200_000)
             val d = SafeToSpend.Detail(n(300_000), n(300_000), rentrees, aPayer, -n(5_000), -n(5_000), n(20_000), 0,
                 r.nextLong(-50_000, 400_000), rentrees, aPayer)
-            val detail = d.copy(avanceComptes = if (r.nextBoolean()) d.avance else 0)
+            // Sur les comptes, seuls les paiements absents du solde de la banque sont retirés (tout ou partie de enDirect).
+            val detail = d.copy(avanceComptes = if (r.nextBoolean()) d.avance else 0, enDirectComptes = if (r.nextBoolean()) d.enDirect else 0)
             val budget = detail.revenus - detail.depenses + rentrees - aPayer + detail.enDirect + detail.enAttente + detail.avance - epargne - prevu
-            val cash = detail.comptes + detail.enDirect + rentrees - aPayer - epargne - prevu + detail.avanceComptes
+            val cash = detail.comptes + detail.enDirectComptes + rentrees - aPayer - epargne - prevu + detail.avanceComptes
             // Les trois façons de choisir le total dans SafeToSpend.
             val total = when (r.nextInt(3)) {
                 0 -> minOf(budget, cash)

@@ -51,13 +51,13 @@ object SafeToSpend {
 
     /**
      * budget = revenus − depenses + rentreesBudget − aPayerBudget + enDirect + enAttente + avance − réserve.
-     * comptes = comptes + enDirect + rentrees − aPayer − réserve + avanceComptes.
+     * comptes = comptes + enDirectComptes + rentrees − aPayer − réserve + avanceComptes.
      * La réserve est l'épargne prévue et les dépenses prévues (paramètre epargnePrevueCents).
      */
     data class Detail(
         val revenus: Long = 0, val depenses: Long = 0, val rentreesBudget: Long = 0, val aPayerBudget: Long = 0,
         val enDirect: Long = 0, val enAttente: Long = 0, val avance: Long = 0, val avanceComptes: Long = 0,
-        val comptes: Long = 0, val rentrees: Long = 0, val aPayer: Long = 0,
+        val comptes: Long = 0, val rentrees: Long = 0, val aPayer: Long = 0, val enDirectComptes: Long = 0,
     )
 
     /** Dernier jour dont les prélèvements sont déduits : la veille de la paie ; paie en retard, on la suppose là sous 3 jours. */
@@ -80,6 +80,8 @@ object SafeToSpend {
          * de vie (sinon ce n'est qu'un reliquat) et n'est pas nécessaire pour tenir jusqu'à la paie suivante.
          */
         besoin: Rythme.Besoin? = null,
+        /** Part de [liveCents] que le solde de la banque ne contient pas encore : la seule retirée des comptes. */
+        liveComptesCents: Long = liveCents,
     ): Result {
         val next = PayCycle.nextPay(cfg, today)
         val late = next?.late == true
@@ -100,10 +102,11 @@ object SafeToSpend {
         val budget = projected + liveCents + pendingCents + (expected?.second ?: 0L) - epargnePrevueCents
         val comptes = FinanceEngine.availableBalance(wallets, txs)
         val avanceComptes = expected?.takeIf { !it.first.isAfter(horizon) }?.second ?: 0L
-        val cash = comptes + liveCents + rentrees - bills - epargnePrevueCents + avanceComptes
+        val cash = comptes + liveComptesCents + rentrees - bills - epargnePrevueCents + avanceComptes
         val detail = Detail(f.summary.incomeCents, f.summary.expenseCents,
             if (echeances == null) f.pendingIncomeCents else rentrees, if (echeances == null) f.pendingExpenseCents else bills,
-            liveCents, pendingCents, expected?.second ?: 0L, avanceComptes, comptes, rentrees, bills)
+            liveCents, pendingCents, expected?.second ?: 0L, avanceComptes, comptes, rentrees, bills,
+            liveComptesCents)
         val total = when {
             besoin == null -> minOf(budget, cash)
             cash - budget in 0..besoin.semaineCents -> cash

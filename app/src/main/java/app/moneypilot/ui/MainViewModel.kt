@@ -255,15 +255,16 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val cycle: app.moneypilot.domain.PayCycle.Mode, val jour: Int,
         val attente: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val direct: List<app.moneypilot.data.db.LiveOpEntity>,
         val prevues: List<app.moneypilot.data.db.PlannedExpenseEntity>, val coffre: List<app.moneypilot.data.db.CoffrePaymentEntity>,
+        val liens: List<app.moneypilot.data.db.BankLinkEntity>,
     )
 
     private val donnees: Flow<Donnees> = combine(
         combine(repo.wallets, repo.transactions, repo.rules, repo.categories) { w, t, r, c -> arrayOf(w, t, r, c) },
         combine(cycleMode, cycleDay, reglages) { m, d, _ -> m to d }, pendingOps, repo.liveOps,
-        combine(repo.planned, repo.coffrePayments) { p, c -> p to c },
-    ) { base, (mode, jour), attente, direct, (prevues, coffre) ->
+        combine(repo.planned, repo.coffrePayments, repo.bankLinks) { p, c, l -> Triple(p, c, l) },
+    ) { base, (mode, jour), attente, direct, (prevues, coffre, liens) ->
         @Suppress("UNCHECKED_CAST")
-        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct, prevues, coffre)
+        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct, prevues, coffre, liens)
     }
 
     private fun calculer(d: Donnees, epargne: Long?): app.moneypilot.domain.Tableau.Resultat {
@@ -273,7 +274,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val plan = app.moneypilot.domain.PlanDuMois.decode(settings?.planDuMois.orEmpty())
         return app.moneypilot.domain.Tableau.calculer(d.w, d.t, d.r, d.c, app.moneypilot.domain.PayCycle.config(d.cycle, d.jour, d.t, d.c), today,
             direct.sumOf { it.amountCents }, attente.sumOf { it.amountCents }, settings?.echeancierExclus.orEmpty(),
-            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today), d.prevues, d.coffre, settings?.prevoirEpargne ?: true)
+            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today), d.prevues, d.coffre, settings?.prevoirEpargne ?: true,
+            app.moneypilot.domain.LiveOps.horsSolde(direct, d.liens).sumOf { it.amountCents })
     }
 
     /** Ce qu'il reste, calculé une seule fois pour l'accueil, le budget du foyer, le plan et les questions. Null tant que rien n'est lu. */

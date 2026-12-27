@@ -43,7 +43,7 @@ object CalculReste {
             ) + reserve()), resteCents)
         }
         val surComptes = listOf(
-            Ligne(Poste.COMPTES, d.comptes), Ligne(Poste.PAS_PASSES, d.enDirect), Ligne(Poste.RENTREES, d.rentrees),
+            Ligne(Poste.COMPTES, d.comptes), Ligne(Poste.PAS_PASSES, d.enDirectComptes), Ligne(Poste.RENTREES, d.rentrees),
             Ligne(Poste.AVANCE, d.avanceComptes), Ligne(Poste.A_PAYER, -d.aPayer),
         ) + reserve()
         // Rien à dépenser parce que les comptes ne couvrent pas : on montre combien il manque.
