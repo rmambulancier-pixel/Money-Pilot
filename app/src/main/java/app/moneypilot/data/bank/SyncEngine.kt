@@ -101,7 +101,7 @@ object Notifier {
     private const val MARGIN = "marge"
     private const val HOME = "foyer"
     private const val GROUP = "moneypilot"
-    private const val BRAND = 0xFF2F6BFF.toInt()
+    private const val BRAND = 0xFF0A5C63.toInt()
 
     fun allowed(ctx: Context) =
         Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
