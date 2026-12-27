@@ -141,6 +141,20 @@ object LiveOps {
         return uncovered.filter { it.postedAt > lu - MARGE_SOLDE }
     }
 
+    /**
+     * Paiements en direct encore à compter comme dépensés (semaine, budget, liste « pas encore passés »).
+     * Quand la banque vient de donner ses opérations en attente ([pending] non vide : synchro faite depuis l'ouverture),
+     * une notification plus ancienne que la lecture et restée sans opération ne représente plus un paiement : empreinte
+     * de pompe remplacée par le montant réel, ou opération déjà connue. Sans synchro, on garde tout.
+     */
+    fun enCours(
+        live: List<LiveOpEntity>, txs: List<TransactionEntity>, pending: Map<Long, List<ImportedLine>>,
+        links: List<BankLinkEntity>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+    ): List<LiveOpEntity> {
+        val sans = uncovered(live, txs, pending.values.flatten(), today, zone)
+        return if (pending.isEmpty()) sans else horsSolde(sans, links)
+    }
+
     /** Date locale d'un horodatage. */
     fun day(millis: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 

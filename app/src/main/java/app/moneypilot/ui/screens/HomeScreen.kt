@@ -182,7 +182,7 @@ fun HomeScreen(vm: MainViewModel, lastBackupAt: Long, bankConfigured: Boolean, s
 
     // L'accueil montre toujours la période en cours (les autres périodes : Opérations, Budgets, Stats).
     val period = remember(cycleCfg, today) { PayCycle.range(PayCycle.monthOf(today, cycleCfg), cycleCfg, today) }
-    val liveUncovered = remember(liveOps, txs, pendingOps) { app.moneypilot.domain.LiveOps.uncovered(liveOps, txs, pendingOps.values.flatten(), today) }
+    val liveUncovered = remember(liveOps, txs, pendingOps, links) { app.moneypilot.domain.LiveOps.enCours(liveOps, txs, pendingOps, links, today) }
     val waiting = pendingOps.values.flatten()
     val forecasts = rememberForecasts(vm)
     val household = forecasts.householdOrSingle()

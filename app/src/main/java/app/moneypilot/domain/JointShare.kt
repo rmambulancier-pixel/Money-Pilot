@@ -23,8 +23,21 @@ object JointShare {
             ?: links.firstOrNull { looksJoint(it.accountLabel) }?.let { l -> active.firstOrNull { it.id == l.walletId } }
     }
 
+    /** Note posée à la synchro sur un crédit portant un code commerçant : un remboursement sur la carte, pas un apport. */
+    const val REMBOURSEMENT_CARTE = "Remboursement carte"
+
+    private val ENSEIGNES = listOf("LECLERC", "CARREFOUR", "INTERMARCHE", "LIDL", "ALDI", "AUCHAN", "AMAZON", "DECATHLON",
+        "INTERSPORT", "KIABI", "GEMO", "IKEA", "BOUYGUES", "ORANGE", "PETROLEC", "TOTALENERGIES", "VINCI") // Ni Apple ni Google : leurs « Pay » servent aux rechargements.
+
+    fun estRemboursement(t: TransactionEntity): Boolean {
+        if (t.note.startsWith(REMBOURSEMENT_CARTE)) return true
+        val mots = " ${Text.fold(t.label)} "
+        return ENSEIGNES.any { mots.contains(" $it ") }
+    }
+
     fun contributions(txs: List<TransactionEntity>, walletId: Long, r: DateRange): List<Part> =
         txs.filter { it.deletedAt == null && it.walletId == walletId && it.amountCents > 0 && LocalDate.ofEpochDay(it.dateEpochDay) in r }
+            .filter { it.kind == TxKind.TRANSFER || !estRemboursement(it) }
             .groupBy { t ->
                 when {
                     t.kind == TxKind.TRANSFER -> MOI

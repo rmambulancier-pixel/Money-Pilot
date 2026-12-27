@@ -63,6 +63,7 @@ class SyncEngine(private val repo: Repository, private val bank: BankService) {
                     // Seules les nouveautés sont enregistrées ; les doublons probables attendent une vérification.
                     added += repo.applyImport(l.walletId, plan.filter { it.status != ImportPlanner.Status.POSSIBLE_DUPLICATE }, fresh, "BANK").inserted
                     repo.applyMccCodes(l.walletId, f.lines)
+                    repo.markCardRefunds(l.walletId, f.lines)
                     repo.saveBankLink(l.copy(lastSyncMillis = now, lastBankBalanceCents = f.bankBalanceCents ?: l.lastBankBalanceCents))
                     val dups = plan.filter { it.status == ImportPlanner.Status.POSSIBLE_DUPLICATE }
                     if (dups.isNotEmpty()) reviews += Review("À vérifier : ${l.bankName}", l.walletId, dups, l.id, f.bankBalanceCents)
