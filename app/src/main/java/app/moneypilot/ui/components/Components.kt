@@ -2,6 +2,7 @@
 
 package app.moneypilot.ui.components
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.composed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -296,5 +297,14 @@ fun LignePrevue(nom: String, detail: String, montant: String, couleur: Color, ma
                 }
             }
         }
+    }
+}
+
+/** Action principale de l'accueil, en bas d'écran, à portée de pouce. */
+@androidx.compose.runtime.Composable
+fun BoutonDepense(onClick: () -> Unit) {
+    androidx.compose.material3.Button(onClick = onClick, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 56.dp)) {
+        androidx.compose.material3.Text("Ajouter une dépense", style = MaterialTheme.typography.titleMedium)
     }
 }

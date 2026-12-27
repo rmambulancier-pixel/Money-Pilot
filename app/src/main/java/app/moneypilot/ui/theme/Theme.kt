@@ -19,21 +19,25 @@ val IncomeGreenDark = Color(0xFF34C77B)
 val ExpenseRed = Color(0xFFD93A3A)
 val ExpenseRedDark = Color(0xFFFF6B6B)
 
-/** Dégradé de la carte principale. */
-val HeroStart = Color(0xFF2F6BFF)
-val HeroEnd = Color(0xFF6A4DF5)
-val HeroStartDark = Color(0xFF2C5FE0)
-val HeroEndDark = Color(0xFF5A3FD8)
+/** Bloc de tête de l'accueil (texte blanc par-dessus). */
+val EnTeteClair = Color(0xFF0A4A52)
+val EnTeteSombre = Color(0xFF0E3A41)
+
+/** Dégradé des cartes mises en avant (écran Économies). */
+val HeroStart = Color(0xFF0A4A52)
+val HeroEnd = Color(0xFF0A5C63)
+val HeroStartDark = Color(0xFF0E3A41)
+val HeroEndDark = Color(0xFF0F4A52)
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF2F6BFF), onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE6FF), onPrimaryContainer = Color(0xFF0A2A73),
+    primary = Color(0xFF0A5C63), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD3ECEE), onPrimaryContainer = Color(0xFF04353A),
     secondary = Color(0xFF5B6B86), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3E9F4), onSecondaryContainer = Color(0xFF1B2638),
+    secondaryContainer = Color(0xFFDFEBEC), onSecondaryContainer = Color(0xFF12292D),
     tertiary = Color(0xFF7A5AF8), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFECE6FF), onTertiaryContainer = Color(0xFF2B1873),
-    background = Color(0xFFF3F5FA), onBackground = Color(0xFF121722),
-    surface = Color(0xFFF3F5FA), onSurface = Color(0xFF121722),
+    background = Color(0xFFF4F7F7), onBackground = Color(0xFF111517),
+    surface = Color(0xFFF4F7F7), onSurface = Color(0xFF111517),
     surfaceVariant = Color(0xFFE6EAF2), onSurfaceVariant = Color(0xFF5A6478),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
     surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF7F8FC), surfaceContainerHighest = Color.White,
@@ -43,8 +47,8 @@ private val Light = lightColorScheme(
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF4F8DFF), onPrimary = Color(0xFF06214F),
-    primaryContainer = Color(0xFF1C3566), onPrimaryContainer = Color(0xFFDCE6FF),
+    primary = Color(0xFF6FC7CE), onPrimary = Color(0xFF00363B),
+    primaryContainer = Color(0xFF0F4A52), onPrimaryContainer = Color(0xFFD3ECEE),
     secondary = Color(0xFFA9B4C8), onSecondary = Color(0xFF1B2638),
     secondaryContainer = Color(0xFF252C39), onSecondaryContainer = Color(0xFFE1E6EF),
     tertiary = Color(0xFFB9A6FF), onTertiary = Color(0xFF2B1873),

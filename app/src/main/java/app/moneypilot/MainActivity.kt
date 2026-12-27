@@ -54,6 +54,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.moneypilot.data.Repository
 import app.moneypilot.ui.MainViewModel
@@ -103,6 +104,9 @@ import app.moneypilot.ui.screens.WalletEditorScreen
 import app.moneypilot.ui.screens.WalletsScreen
 import app.moneypilot.ui.theme.MoneyPilotTheme
 import kotlin.system.exitProcess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // FragmentActivity (et non ComponentActivity) : obligatoire pour BiometricPrompt.
 class MainActivity : FragmentActivity() {
@@ -133,6 +137,8 @@ class MainActivity : FragmentActivity() {
     private var shortcut by mutableStateOf<String?>(null)
     /** Incrémenté à chaque retour au premier plan : déclenche la synchro bancaire si elle est due. */
     private var resumeTick by mutableStateOf(0)
+    /** Base chiffrée : null tant qu'elle s'ouvre (hors du fil d'affichage). */
+    private var base by mutableStateOf<Result<Repository>?>(null)
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,17 +149,21 @@ class MainActivity : FragmentActivity() {
         locked = needsLock()
         readShare(intent)
 
-        val repo = app.repository()
+        // Keystore, SQLCipher et migration éventuelle prennent du temps : l'écran s'affiche sans les attendre, et la
+        // demande d'empreinte vient pendant l'ouverture. Déjà ouverte (rotation, retour), elle est reprise aussitôt.
+        base = app.repositoryDejaOuvert()
+        if (base == null) lifecycleScope.launch { base = withContext(Dispatchers.IO) { app.repository() } }
         setContent {
             MoneyPilotTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    repo.fold(
-                        onSuccess = { r ->
-                            if (locked) LockScreen(authError) { authenticate() }
-                            else AppRoot(r)
-                        },
-                        onFailure = { e -> KeyErrorScreen(e.message ?: e.javaClass.simpleName) { wipeAndRestart() } },
-                    )
+                    val ouverte = base
+                    val echec = ouverte?.exceptionOrNull()
+                    when {
+                        echec != null -> KeyErrorScreen(echec.message ?: echec.javaClass.simpleName) { wipeAndRestart() }
+                        locked -> LockScreen(authError) { authenticate() }
+                        ouverte != null -> AppRoot(ouverte.getOrThrow())
+                        // Sinon : le fond du thème, le temps d'ouvrir la base.
+                    }
                 }
             }
         }

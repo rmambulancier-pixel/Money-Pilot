@@ -74,11 +74,13 @@ fun computeForecasts(
     wallets: List<app.moneypilot.data.db.WalletEntity>, txs: List<app.moneypilot.data.db.TransactionEntity>,
     rules: List<app.moneypilot.data.db.RecurringRuleEntity>, pending: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>,
     live: List<app.moneypilot.data.db.LiveOpEntity>,
+    links: List<app.moneypilot.data.db.BankLinkEntity> = emptyList(),
 ): List<Projection.WalletForecast> = app.moneypilot.diag.Diagnostics.time("prévision du solde (60 jours, en arrière-plan)") {
         val today = LocalDate.now()
         val byWallet = pending.mapValues { (_, l) -> l.sumOf { it.amountCents } }.toMutableMap()
         // Les paiements en direct ne disent pas de quel compte ils sortent : on les impute au compte qui porte le plus de dépenses carte.
-        val uncovered = LiveOps.uncovered(live, txs, pending.values.flatten(), today)
+        // Les soldes de départ viennent de la banque : ne retirer que ce qu'ils ne contiennent pas encore.
+        val uncovered = LiveOps.horsSolde(LiveOps.uncovered(live, txs, pending.values.flatten(), today), links)
         if (uncovered.isNotEmpty()) {
             val main = txs.filter { it.deletedAt == null && it.amountCents < 0 && it.dateEpochDay >= today.minusDays(90).toEpochDay() }
                 .groupingBy { it.walletId }.eachCount().filterKeys { id -> wallets.any { it.id == id && it.type == app.moneypilot.domain.WalletType.COURANT } }

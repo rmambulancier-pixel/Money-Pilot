@@ -160,6 +160,41 @@ class ScreensTest {
         app.moneypilot.ui.screens.BoutiqueScreen(vm)
     }
 
+    // ---- Tous les autres écrans : une image par page, pour relire et comparer avant chaque livraison. ----
+    private fun ctx() = ApplicationProvider.getApplicationContext<Context>()
+    private fun banque() = app.moneypilot.data.bank.BankService(ctx())
+
+    @Test fun coach() = run("coach", famille = true) { vm, _ -> app.moneypilot.ui.screens.CoachScreen(vm) }
+    @Test fun prevision() = run("prevision", famille = true) { vm, _ -> app.moneypilot.ui.screens.ForecastScreen(vm) }
+    @Test fun classer() = run("classer", heavy = true) { vm, s -> app.moneypilot.ui.screens.CategorizeScreen(vm, banque(), s) }
+    @Test fun placements() = run("placements", famille = true) { vm, s -> app.moneypilot.ui.screens.InvestmentsScreen(vm, s) }
+    @Test fun abonnements() = run("abonnements", famille = true) { vm, _ -> app.moneypilot.ui.screens.SubscriptionsScreen(vm) }
+    @Test fun proches() = run("proches", famille = true) { vm, _ -> app.moneypilot.ui.screens.PeopleScreen(vm) }
+    @Test fun paiementsDirects() = run("paiements-directs") { vm, _ -> app.moneypilot.ui.screens.LiveOpsScreen(vm) }
+    @Test fun ia() = run("ia") { vm, _ -> app.moneypilot.ui.screens.LocalAiScreen(vm) }
+    @Test fun objectifs() = run("objectifs", famille = true) { vm, _ -> app.moneypilot.ui.screens.GoalsScreen(vm) }
+    @Test fun objectifEditeur() = run("objectif-editeur") { vm, _ -> app.moneypilot.ui.screens.GoalEditorScreen(vm, app.moneypilot.ui.Route.GoalEditor()) }
+    @Test fun bilan() = run("bilan", famille = true) { vm, _ -> app.moneypilot.ui.screens.RecapScreen(vm, app.moneypilot.ui.Route.Recap(java.time.YearMonth.now().minusMonths(1))) }
+    @Test fun comptes() = run("comptes", famille = true) { vm, _ -> app.moneypilot.ui.screens.WalletsScreen(vm) }
+    @Test fun compteEditeur() = run("compte-editeur") { vm, _ -> app.moneypilot.ui.screens.WalletEditorScreen(vm, app.moneypilot.ui.Route.WalletEditor()) }
+    @Test fun categories() = run("categories", famille = true) { vm, _ -> app.moneypilot.ui.screens.CategoriesScreen(vm) }
+    @Test fun corbeille() = run("corbeille") { vm, _ -> app.moneypilot.ui.screens.TrashScreen(vm) }
+    @Test fun sauvegarde() = run("sauvegarde") { vm, s -> app.moneypilot.ui.screens.BackupScreen(vm, s) }
+    @Test fun aPropos() = run("a-propos") { vm, _ -> app.moneypilot.ui.screens.AboutScreen(vm) }
+    @Test fun importer() = run("import") { vm, _ -> app.moneypilot.ui.screens.ImportScreen(vm) }
+    @Test fun importApercu() = run("import-apercu") { vm, _ ->
+        fun l(n: Int, cents: Long, label: String, statut: app.moneypilot.domain.importing.ImportPlanner.Status) =
+            app.moneypilot.domain.importing.ImportPlanner.PlannedLine(app.moneypilot.domain.importing.ImportedLine("e$n", LocalDate.now().minusDays(n.toLong()), cents, label), statut)
+        val st = app.moneypilot.domain.importing.ImportPlanner.Status.entries
+        vm.importSession.value = app.moneypilot.ui.ImportSession("releve-exemple.csv", 1L, "csv",
+            listOf(l(1, -42_10, "SUPERMARCHE EXEMPLE", st.first()), l(2, -8_90, "BOULANGERIE EXEMPLE", st.first()), l(3, -63_00, "STATION EXEMPLE", st.last()), l(4, 1_640_00, "VIR EMPLOYEUR EXEMPLE", st.first())))
+        app.moneypilot.ui.screens.ImportPreviewScreen(vm)
+    }
+    @Test fun banqueEcran() = run("banque") { vm, s -> app.moneypilot.ui.screens.BankScreen(vm, banque(), s) }
+    @Test fun operationEditeur() = run("operation-editeur", famille = true) { vm, _ -> app.moneypilot.ui.screens.TxEditorScreen(vm, app.moneypilot.ui.Route.TxEditor()) }
+    @Test fun virementEditeur() = run("virement-editeur", famille = true) { vm, _ -> app.moneypilot.ui.screens.TransferEditorScreen(vm, app.moneypilot.ui.Route.TransferEditor()) }
+    @Test fun echeanceEditeur() = run("echeance-editeur") { vm, _ -> app.moneypilot.ui.screens.RuleEditorScreen(vm, app.moneypilot.ui.Route.RuleEditor()) }
+
     private fun sampleEtal(): app.moneypilot.domain.Echange.Activite {
         val today = LocalDate.now()
         val ventes = ArrayList<app.moneypilot.domain.Echange.Vente>()

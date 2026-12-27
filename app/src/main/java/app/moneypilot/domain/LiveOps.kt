@@ -1,5 +1,6 @@
 package app.moneypilot.domain
 
+import app.moneypilot.data.db.BankLinkEntity
 import app.moneypilot.data.db.LiveOpEntity
 import app.moneypilot.data.db.TransactionEntity
 import app.moneypilot.domain.importing.ImportedLine
@@ -39,6 +40,7 @@ object LiveOps {
         "A DEMANDE", "VOUS DEMANDE", "DEMANDE DE PAIEMENT", "DEMANDE D ARGENT", "REQUESTED", "REQUESTS", "PAYMENT REQUEST", "SENT YOU A REQUEST",
         "EST PROGRAMME", "PROGRAMME POUR", "SERA PRELEVE", "SERA DEBITE", "SERONT PRELEVES", "SCHEDULED", "WILL BE CHARGED", "UPCOMING PAYMENT",
         "A COURT DE", "DONNEES MOBILES", "FORFAIT DE DONNEES", "ESIM", "RUNNING LOW ON DATA",
+        "VERIFICATIONS DE SECURITE", "SECURITY CHECK",
         "3DS", "CODE", "BLOQUE", "BLOCKED", "OFFRE", "CASHBACK OFFER", "INVITE", "PARRAIN", "LIMITE", "EXCHANGE RATE", "TAUX DE CHANGE",
         // Alertes de solde et règles d'arrondi : un montant y figure, mais ce n'est pas un mouvement.
         "SOLDE INFERIEUR", "SOLDE BAS", "SOLDE EST", "VOTRE SOLDE", "NOUVEAU SOLDE", "LOW BALANCE", "BALANCE IS", "BALANCE BELOW", "YOUR BALANCE",
@@ -124,6 +126,33 @@ object LiveOps {
         val head = text?.let { clean(trimTail(it.replace(amountText, " ").split('·', '\n', ':').first())) }
         if (!head.isNullOrBlank() && head.any { it.isLetter() } && head.length >= 2) return listOfNotNull(title?.let { clean(it) }, head).joinToString(" · ")
         return title?.let { clean(it) }?.takeIf { it.isNotBlank() } ?: "Paiement Revolut"
+    }
+
+    /** Délai laissé à la banque pour compter un paiement qui vient d'être notifié. */
+    private const val MARGE_SOLDE = 2 * 60_000L
+
+    /**
+     * Parmi les paiements pas encore rapprochés, ceux que le solde lu à la banque ne contient pas encore : notifiés après
+     * la lecture la plus ancienne des soldes. Les précédents sont déjà retirés du solde, les retirer encore les compterait
+     * deux fois (un plein réglé à la pompe, par exemple). Ils restent comptés dans les dépenses, pas sur les comptes.
+     */
+    fun horsSolde(uncovered: List<LiveOpEntity>, links: List<BankLinkEntity>): List<LiveOpEntity> {
+        val lu = links.filter { it.lastBankBalanceCents != null }.mapNotNull { it.lastSyncMillis }.minOrNull() ?: return uncovered
+        return uncovered.filter { it.postedAt > lu - MARGE_SOLDE }
+    }
+
+    /**
+     * Paiements en direct encore à compter comme dépensés (semaine, budget, liste « pas encore passés »).
+     * Quand la banque vient de donner ses opérations en attente ([pending] non vide : synchro faite depuis l'ouverture),
+     * une notification plus ancienne que la lecture et restée sans opération ne représente plus un paiement : empreinte
+     * de pompe remplacée par le montant réel, ou opération déjà connue. Sans synchro, on garde tout.
+     */
+    fun enCours(
+        live: List<LiveOpEntity>, txs: List<TransactionEntity>, pending: Map<Long, List<ImportedLine>>,
+        links: List<BankLinkEntity>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+    ): List<LiveOpEntity> {
+        val sans = uncovered(live, txs, pending.values.flatten(), today, zone)
+        return if (pending.isEmpty()) sans else horsSolde(sans, links)
     }
 
     /** Date locale d'un horodatage. */

@@ -24,12 +24,12 @@ object SafeNow {
     suspend fun compute(app: MoneyPilotApp, repo: Repository, today: LocalDate = LocalDate.now()): Now {
         val s = repo.snapshot()
         val bankPending = app.bankPending.values.flatten()
-        val live = LiveOps.uncovered(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, bankPending, today)
+        val live = LiveOps.enCours(repo.liveOpsSince(System.currentTimeMillis() - 11 * 86_400_000L), s.transactions, app.bankPending, s.links, today)
         val cfg = app.settings.cycleConfig(s.transactions, s.categories)
         val epargne = Tableau.epargneRestante(PlanDuMois.decode(app.settings.planDuMois), s.wallets, s.transactions, today)
         return Now(s, Tableau.calculer(s.wallets, s.transactions, s.rules, s.categories, cfg, today,
             live.sumOf { it.amountCents }, bankPending.sumOf { it.amountCents }, app.settings.echeancierExclus, epargne,
-            s.planned, s.coffre, app.settings.prevoirEpargne))
+            s.planned, s.coffre, app.settings.prevoirEpargne, LiveOps.horsSolde(live, s.links).sumOf { it.amountCents }))
     }
 
     /**

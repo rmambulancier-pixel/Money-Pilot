@@ -754,7 +754,7 @@ fun AboutScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("MoneyPilot ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge)
             Text("Vos données restent sur ce téléphone.", style = MaterialTheme.typography.titleSmall)
-            Text("• Le réseau ne sert qu'à la connexion bancaire, si vous l'activez : lecture seule via Enable Banking (agréé DSP2), en HTTPS. Sans elle, rien ne sort du téléphone.")
+            Text("• Le réseau sert à deux choses, à votre demande seulement : la connexion bancaire (lecture seule via Enable Banking, agréé DSP2, en HTTPS) et la recherche de commerces ci-dessous. Sans elles, rien ne sort du téléphone.")
             Text("• Recherche de commerces sur Internet (facultative, lancée à la main) : seuls le nom du commerce et la ville saisie partent vers OpenStreetMap, sans montant, date ni compte.")
             Text("• Aucune donnée financière n'est envoyée à un service d'intelligence artificielle. L'assistant calcule sur le téléphone ; l'IA du téléphone (Gemini Nano) tourne sur l'appareil, et son envoi de statistiques à Google est retiré.")
             Text("• Paiements en direct (facultatif) : seules les notifications de l'app Revolut sont lues, et rien n'en sort.")

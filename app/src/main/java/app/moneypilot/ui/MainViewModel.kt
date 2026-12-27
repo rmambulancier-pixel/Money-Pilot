@@ -239,9 +239,9 @@ class MainViewModel(val repo: Repository) : ViewModel() {
      */
     @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val forecasts: StateFlow<List<app.moneypilot.domain.Projection.WalletForecast>> =
-        combine(repo.wallets, repo.transactions, repo.rules, pendingOps, repo.liveOps) { w, t, r, p, l -> ForecastInput(w, t, r, p, l) }
+        combine(repo.wallets, repo.transactions, repo.rules, pendingOps, combine(repo.liveOps, repo.bankLinks) { l, k -> l to k }) { w, t, r, p, (l, k) -> ForecastInput(w, t, r, p, l, k) }
             .debounce(600)
-            .mapLatest { i -> withContext(Dispatchers.Default) { app.moneypilot.ui.screens.computeForecasts(i.w, i.t, i.r, i.p, i.l) } }
+            .mapLatest { i -> withContext(Dispatchers.Default) { app.moneypilot.ui.screens.computeForecasts(i.w, i.t, i.r, i.p, i.l, i.k) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), emptyList())
 
     // ---------- Combien reste-t-il ----------
@@ -255,25 +255,27 @@ class MainViewModel(val repo: Repository) : ViewModel() {
         val cycle: app.moneypilot.domain.PayCycle.Mode, val jour: Int,
         val attente: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val direct: List<app.moneypilot.data.db.LiveOpEntity>,
         val prevues: List<app.moneypilot.data.db.PlannedExpenseEntity>, val coffre: List<app.moneypilot.data.db.CoffrePaymentEntity>,
+        val liens: List<app.moneypilot.data.db.BankLinkEntity>,
     )
 
     private val donnees: Flow<Donnees> = combine(
         combine(repo.wallets, repo.transactions, repo.rules, repo.categories) { w, t, r, c -> arrayOf(w, t, r, c) },
         combine(cycleMode, cycleDay, reglages) { m, d, _ -> m to d }, pendingOps, repo.liveOps,
-        combine(repo.planned, repo.coffrePayments) { p, c -> p to c },
-    ) { base, (mode, jour), attente, direct, (prevues, coffre) ->
+        combine(repo.planned, repo.coffrePayments, repo.bankLinks) { p, c, l -> Triple(p, c, l) },
+    ) { base, (mode, jour), attente, direct, (prevues, coffre, liens) ->
         @Suppress("UNCHECKED_CAST")
-        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct, prevues, coffre)
+        Donnees(base[0] as List<WalletEntity>, base[1] as List<TransactionEntity>, base[2] as List<RecurringRuleEntity>, base[3] as List<CategoryEntity>, mode, jour, attente, direct, prevues, coffre, liens)
     }
 
     private fun calculer(d: Donnees, epargne: Long?): app.moneypilot.domain.Tableau.Resultat {
         val today = LocalDate.now()
         val attente = d.attente.values.flatten()
-        val direct = app.moneypilot.domain.LiveOps.uncovered(d.direct, d.t, attente, today)
+        val direct = app.moneypilot.domain.LiveOps.enCours(d.direct, d.t, d.attente, d.liens, today)
         val plan = app.moneypilot.domain.PlanDuMois.decode(settings?.planDuMois.orEmpty())
         return app.moneypilot.domain.Tableau.calculer(d.w, d.t, d.r, d.c, app.moneypilot.domain.PayCycle.config(d.cycle, d.jour, d.t, d.c), today,
             direct.sumOf { it.amountCents }, attente.sumOf { it.amountCents }, settings?.echeancierExclus.orEmpty(),
-            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today), d.prevues, d.coffre, settings?.prevoirEpargne ?: true)
+            epargne ?: app.moneypilot.domain.Tableau.epargneRestante(plan, d.w, d.t, today), d.prevues, d.coffre, settings?.prevoirEpargne ?: true,
+            app.moneypilot.domain.LiveOps.horsSolde(direct, d.liens).sumOf { it.amountCents })
     }
 
     /** Ce qu'il reste, calculé une seule fois pour l'accueil, le budget du foyer, le plan et les questions. Null tant que rien n'est lu. */
@@ -295,6 +297,7 @@ class MainViewModel(val repo: Repository) : ViewModel() {
     private class ForecastInput(
         val w: List<WalletEntity>, val t: List<TransactionEntity>, val r: List<RecurringRuleEntity>,
         val p: Map<Long, List<app.moneypilot.domain.importing.ImportedLine>>, val l: List<app.moneypilot.data.db.LiveOpEntity>,
+        val k: List<app.moneypilot.data.db.BankLinkEntity>,
     )
     val syncing = MutableStateFlow(false)
 
@@ -493,7 +496,8 @@ class MainViewModel(val repo: Repository) : ViewModel() {
             try {
                 for (l in repo.bankLinksNow().filter { it.validUntilMillis > System.currentTimeMillis() }) {
                     try {
-                        val (c, n) = repo.applyMccCodes(l.walletId, bank.fetchHistory(l)); coded += c; done += n
+                        val hist = bank.fetchHistory(l); repo.markCardRefunds(l.walletId, hist)
+                        val (c, n) = repo.applyMccCodes(l.walletId, hist); coded += c; done += n
                     } catch (e: Exception) { toast("${l.bankName} : ${e.message ?: "lecture impossible"}") }
                 }
                 toast(if (coded == 0) "Ta banque ne transmet pas de code d'activité : rien à reclasser par ce moyen."

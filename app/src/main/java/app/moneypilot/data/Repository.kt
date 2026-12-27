@@ -557,6 +557,19 @@ class Repository(private val db: AppDatabase) {
      * Défait un virement reconnu à tort : les opérations importées redeviennent dépense / revenu
      * (et ne seront plus jamais ré-appariées), la jambe créée par l'app est supprimée.
      */
+    suspend fun markCardRefunds(walletId: Long, lines: List<app.moneypilot.domain.importing.ImportedLine>): Int = db.withTransaction {
+        // 6000 à 6999 : codes financiers (rechargement par carte), qui sont bien des apports.
+        val refs = lines.filter { it.amountCents > 0 && it.mcc?.trim()?.toIntOrNull()?.let { c -> c !in 6000..6999 && c > 0 } == true }
+            .mapTo(HashSet()) { it.externalId }
+        if (refs.isEmpty()) return@withTransaction 0
+        val now = System.currentTimeMillis()
+        var n = 0
+        db.transactions().activeForWallet(walletId).filter { it.amountCents > 0 && it.note.isBlank() && it.externalId in refs }.forEach {
+            db.transactions().update(it.copy(note = app.moneypilot.domain.JointShare.REMBOURSEMENT_CARTE, updatedAt = now)); n++
+        }
+        n
+    }
+
     suspend fun splitTransfer(groupId: String) = db.withTransaction {
         val cat = categorizer()
         val now = System.currentTimeMillis()
